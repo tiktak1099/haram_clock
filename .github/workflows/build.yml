@@ -70,8 +70,8 @@ jobs:
                   applicationId "com.example.hourlychime"
                   minSdk 23
                   targetSdk 34
-                  versionCode 29
-                  versionName "5.0"
+                  versionCode 30
+                  versionName "5.1"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_1_8
@@ -119,7 +119,7 @@ jobs:
               </application>
           </manifest>
           EOF
- 
+
           cat << 'EOF' > app/src/main/java/com/example/hourlychime/MainActivity.kt
           package com.example.hourlychime
           import android.app.*
@@ -134,6 +134,7 @@ jobs:
           import android.view.*
           import android.widget.*
           import java.util.Calendar
+          import java.util.concurrent.CountDownLatch
           import kotlin.concurrent.thread
 
           class MainActivity : Activity() {
@@ -254,29 +255,18 @@ jobs:
                   c3.addView(TextView(this).apply { text = "⏱️ زمان‌بندی و تنظیمات زنگ"; textSize = 16f; setTextColor(Color.parseColor("#38BDF8")); typeface = Typeface.DEFAULT_BOLD })
                   val swHour = sw("زنگ‌های سر هر ساعت فعال باشد", p.getBoolean("hour_enable", true), "#38BDF8").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("hour_enable", c).apply() } }
                   val spMode = Spinner(this).apply {
-                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("به تعداد ساعت (مثلاً ساعت ۵، ۵ ضربه)", "فقط یک تک‌زنگ سر ساعت"))
+                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("به تعداد ساعت (پشت سر هم بدون فاصله)", "فقط یک تک‌زنگ سر ساعت"))
                       setSelection(if (p.getBoolean("single_hourly_chime", false)) 1 else 0)
                       onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                           override fun onItemSelected(p0: AdapterView<*>?, v: View?, pos: Int, id: Long) { p.edit().putBoolean("single_hourly_chime", pos == 1).apply() }
                           override fun onNothingSelected(p0: AdapterView<*>?) {}
                       }
                   }
-                    val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
+                  val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
                   val swQuiet = sw("بی‌صدا در شب (۲۳:۰۰ الی ۰۷:۰۰)", p.getBoolean("q", true), "#A78BFA").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("q", c).apply() } }
                   val swCall = sw("قطع پخش صدا در هنگام مکالمه تلفنی", p.getBoolean("mute_in_call", true), "#FB7185").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("mute_in_call", c).apply() } }
 
-                  val vals = longArrayOf(0L, 500L, 1000L, 1500L, 2000L)
-                  val spGap = Spinner(this).apply {
-                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("فاصله ضربات: ۰ ثانیه", "فاصله: ۰.۵ ثانیه", "فاصله: ۱ ثانیه", "فاصله: ۱.۵ ثانیه", "فاصله: ۲ ثانیه"))
-                      var idx = 2; val cur = p.getLong("gap", 1000L)
-                      for (i in vals.indices) if (vals[i] == cur) idx = i
-                      setSelection(idx)
-                      onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                          override fun onItemSelected(p0: AdapterView<*>?, v: View?, pos: Int, id: Long) { p.edit().putLong("gap", vals[pos]).apply() }
-                          override fun onNothingSelected(p0: AdapterView<*>?) {}
-                      }
-                  }
-                  c3.addView(swHour); c3.addView(spMode); c3.addView(swHalf); c3.addView(swQuiet); c3.addView(swCall); c3.addView(spGap); ml.addView(c3)
+                  c3.addView(swHour); c3.addView(spMode); c3.addView(swHalf); c3.addView(swQuiet); c3.addView(swCall); ml.addView(c3)
 
                   val c4 = card("#334155")
                   c4.addView(TextView(this).apply { text = "🎵 فایل‌های صوتی و دسترسی‌ها"; textSize = 16f; setTextColor(Color.parseColor("#E2E8F0")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 10) })
@@ -390,7 +380,8 @@ jobs:
                   }
               }
           }
-         class HourlyReceiver : BroadcastReceiver() {
+
+          class HourlyReceiver : BroadcastReceiver() {
               override fun onReceive(c: Context, i: Intent) {
                   val wl = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Haram:Lock")
                   wl.acquire(60000L)
@@ -425,18 +416,59 @@ jobs:
                       mp = null
                   }
 
+                  // پخش بدون هیچ مکث و فاصله ای با استفاده از رویداد اتمام آنی
+                  private fun playGapless(c: Context, uriStr: String?, resId: Int, times: Int) {
+                      if (times <= 0 || !isPlaying || muteCall(c)) return
+                      val latch = CountDownLatch(1)
+                      val player = try {
+                          if (uriStr != null) MediaPlayer.create(c, Uri.parse(uriStr)) else MediaPlayer.create(c, resId)
+                      } catch (_: Exception) { null }
+
+                      if (player == null) return
+                      mp = player
+                      var remaining = times
+
+                      player.setOnCompletionListener { p ->
+                          remaining--
+                          if (remaining > 0 && isPlaying && !muteCall(c)) {
+                              try {
+                                  p.seekTo(0)
+                                  p.start()
+                              } catch (_: Exception) {
+                                  latch.countDown()
+                              }
+                          } else {
+                              latch.countDown()
+                          }
+                      }
+                      player.setOnErrorListener { _, _, _ -> latch.countDown(); true }
+
+                      try {
+                          player.start()
+                          while (latch.count > 0) {
+                              if (!isPlaying || muteCall(c)) {
+                                  latch.countDown()
+                                  break
+                              }
+                              Thread.sleep(50)
+                          }
+                      } catch (_: Exception) {}
+                      finally {
+                          try { if (player.isPlaying) player.stop(); player.reset(); player.release() } catch (_: Exception) {}
+                          if (mp == player) mp = null
+                      }
+                  }
+
                   fun playSalawat(c: Context, onFinish: (() -> Unit)? = null) {
                       stop(); if (muteCall(c)) { onFinish?.invoke(); return }; isPlaying = true
                       val p = c.getSharedPreferences("P", 0); val uH = p.getString("uri_hour", null); val uS = p.getString("uri_salawat", null)
                       thread {
                           try {
-                              val cp = if (uH != null) MediaPlayer.create(c, Uri.parse(uH)) else MediaPlayer.create(c, R.raw.saat)
-                              if (cp != null) { mp = cp; cp.start(); var w = 0L; while (w < cp.duration + 800L && isPlaying && !muteCall(c)) { Thread.sleep(100); w += 100 }; cp.release(); mp = null }
+                              playGapless(c, uH, R.raw.saat, 1)
                               if (isPlaying && !muteCall(c)) {
-                                  val sp = if (uS != null) MediaPlayer.create(c, Uri.parse(uS)) else MediaPlayer.create(c, R.raw.salavat)
-                                  if (sp != null) { mp = sp; sp.start(); while (sp.isPlaying && isPlaying && !muteCall(c)) Thread.sleep(150); sp.release(); mp = null }
+                                  playGapless(c, uS, R.raw.salavat, 1)
                               }
-                          } catch (_: Exception) {} finally { isPlaying = false; onFinish?.invoke() }
+                          } finally { isPlaying = false; onFinish?.invoke() }
                       }
                   }
 
@@ -445,16 +477,10 @@ jobs:
                       val p = c.getSharedPreferences("P", 0)
                       val u = if (isHalf) p.getString("uri_half", null) else p.getString("uri_hour", null)
                       val defaultRes = if (isHalf) R.raw.nim else R.raw.saat
-                      val g = p.getLong("gap", 1000L)
                       thread {
                           try {
-                              for (idx in 0 until r) {
-                                  if (!isPlaying || muteCall(c)) break
-                                  val pl = if (u != null) MediaPlayer.create(c, Uri.parse(u)) else MediaPlayer.create(c, defaultRes)
-                                  if (pl != null) { mp = pl; pl.start(); var w = 0L; while (w < pl.duration + g && isPlaying && !muteCall(c)) { Thread.sleep(100); w += 100 }; pl.release(); mp = null }
-                                  else Thread.sleep(1000)
-                              }
-                          } catch (_: Exception) {} finally { isPlaying = false; onFinish?.invoke() }
+                              playGapless(c, u, defaultRes, r)
+                          } finally { isPlaying = false; onFinish?.invoke() }
                       }
                   }
 
@@ -488,5 +514,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v5.0-APK
-          path: app/build/outputs/apk/debug/*.apk       
+          name: HaramClock-v5.1-Gapless-APK
+          path: app/build/outputs/apk/debug/*.apk
