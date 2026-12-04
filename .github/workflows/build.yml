@@ -70,8 +70,8 @@ jobs:
                   applicationId "com.example.hourlychime"
                   minSdk 23
                   targetSdk 34
-                  versionCode 30
-                  versionName "5.1"
+                  versionCode 31
+                  versionName "5.2"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_1_8
@@ -163,36 +163,61 @@ jobs:
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
                   val p = getSharedPreferences("P", 0)
+                  val dm = resources.displayMetrics
+                  val imgSize = (dm.widthPixels * 0.44).toInt()
 
-                  // --- نمای صفحه اصلی (خلوت و مینیمال) ---
-                  val homeRoot = LinearLayout(this).apply {
-                      orientation = 1; gravity = Gravity.CENTER; setPadding(45, 60, 45, 60)
+                  // --- نمای صفحه اصلی (تصویر ساعت حرم در بالا و نوشته‌ها در پایین) ---
+                  val homeScroll = ScrollView(this).apply {
                       setBackgroundResource(R.drawable.bg_blurred_haram)
+                      isFillViewport = true
+                  }
+                  val homeRoot = LinearLayout(this).apply {
+                      orientation = 1; gravity = Gravity.CENTER_HORIZONTAL; setPadding(45, 55, 45, 50)
                   }
 
+                  // قاب تصویر آیکون ساعت حرم در بالای صفحه
+                  val imgFrame = LinearLayout(this).apply {
+                      gravity = Gravity.CENTER
+                      setPadding(12, 12, 12, 12)
+                      background = GradientDrawable().apply {
+                          setColor(Color.parseColor("#900A192F"))
+                          cornerRadius = 42f
+                          setStroke(3, Color.parseColor("#F59E0B"))
+                      }
+                      layoutParams = LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, 10, 0, 28) }
+                  }
+                  val haramImage = ImageView(this).apply {
+                      setImageResource(R.drawable.ic_launcher_haram)
+                      scaleType = ImageView.ScaleType.FIT_CENTER
+                      layoutParams = LinearLayout.LayoutParams(imgSize, imgSize)
+                  }
+                  imgFrame.addView(haramImage)
+                  homeRoot.addView(imgFrame)
+
+                  // نوشته‌ها از پایین تصویر شروع می‌شوند
                   homeRoot.addView(TextView(this).apply {
-                      text = "ساعت حرم امام رضا (ع)"; textSize = 25f; setTextColor(Color.parseColor("#F59E0B"))
+                      text = "ساعت حرم امام رضا (ع)"; textSize = 24f; setTextColor(Color.parseColor("#F59E0B"))
                       typeface = Typeface.DEFAULT_BOLD; gravity = 1
                   })
                   homeRoot.addView(TextView(this).apply {
                       text = "السلام علیک یا علی بن موسی الرضا"; textSize = 14f; setTextColor(Color.parseColor("#7DD3FC"))
-                      gravity = 1; setPadding(0, 10, 0, 50)
+                      gravity = 1; setPadding(0, 8, 0, 32)
                   })
 
                   val homeCard = card("#F59E0B").apply {
-                      gravity = Gravity.CENTER; setPadding(40, 45, 40, 45)
+                      gravity = Gravity.CENTER; setPadding(40, 38, 40, 38)
                   }
                   val st = TextView(this).apply {
                       val on = p.getBoolean("on", false)
                       text = if (on) "● وضعیت سامانه: فعال" else "○ وضعیت سامانه: غیرفعال"
                       textSize = 16f; setTextColor(if (on) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
-                      typeface = Typeface.DEFAULT_BOLD; gravity = 1; setPadding(0, 0, 0, 30)
+                      typeface = Typeface.DEFAULT_BOLD; gravity = 1; setPadding(0, 0, 0, 24)
                   }
                   val btnToggle = Button(this).apply {
                       val on = p.getBoolean("on", false)
                       text = if (on) "خاموش کردن برنامه" else "روشن کردن برنامه"
                       background = GradientDrawable().apply { setColor(if (on) Color.parseColor("#DC2626") else Color.parseColor("#0284C7")); cornerRadius = 28f }
-                      setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD; setPadding(30, 30, 30, 30)
+                      setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD; setPadding(28, 28, 28, 28)
                       layoutParams = LinearLayout.LayoutParams(-1, -2)
                       setOnClickListener {
                           val n = !p.getBoolean("on", false); p.edit().putBoolean("on", n).apply()
@@ -213,8 +238,8 @@ jobs:
                   val btnOpenSettings = Button(this).apply {
                       text = "⚙️ تنظیمات برنامه"
                       background = GradientDrawable().apply { setColor(Color.parseColor("#800A192F")); cornerRadius = 26f; setStroke(2, Color.parseColor("#38BDF8")) }
-                      setTextColor(Color.parseColor("#38BDF8")); textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setPadding(25, 25, 25, 25)
-                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 10, 0, 0) }
+                      setTextColor(Color.parseColor("#38BDF8")); textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setPadding(24, 24, 24, 24)
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 6, 0, 0) }
                       setOnClickListener { showSettings() }
                   }
                   homeRoot.addView(btnOpenSettings)
@@ -222,11 +247,12 @@ jobs:
                   val btnStopHome = Button(this).apply {
                       btnStopHomeRef = this; text = "⛔ توقف پخش صدا"; setTextColor(Color.WHITE); visibility = View.GONE
                       background = GradientDrawable().apply { setColor(Color.parseColor("#B91C1C")); cornerRadius = 24f }
-                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 20, 0, 0) }
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 18, 0, 0) }
                       setOnClickListener { HourlyReceiver.stop(); resetBtns() }
                   }
                   homeRoot.addView(btnStopHome)
-                  homeView = homeRoot
+                  homeScroll.addView(homeRoot)
+                  homeView = homeScroll
 
                   // --- نمای صفحه تنظیمات برنامه ---
                   val sv = ScrollView(this).apply { setBackgroundResource(R.drawable.bg_blurred_haram); isFillViewport = true }
@@ -416,7 +442,6 @@ jobs:
                       mp = null
                   }
 
-                  // پخش بدون هیچ مکث و فاصله ای با استفاده از رویداد اتمام آنی
                   private fun playGapless(c: Context, uriStr: String?, resId: Int, times: Int) {
                       if (times <= 0 || !isPlaying || muteCall(c)) return
                       val latch = CountDownLatch(1)
@@ -514,5 +539,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v5.1-Gapless-APK
+          name: HaramClock-v5.2-APK
           path: app/build/outputs/apk/debug/*.apk
