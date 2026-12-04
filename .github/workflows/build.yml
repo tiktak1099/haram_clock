@@ -28,8 +28,20 @@ jobs:
         run: |
           mkdir -p app/src/main/java/com/example/hourlychime app/src/main/res/drawable app/src/main/res/raw
           cp icon.png app/src/main/res/drawable/ic_launcher_haram.png 2>/dev/null || true
-          cp saat.mp3 app/src/main/res/raw/saat.mp3 2>/dev/null || true
+          
+          # کپی فایل saat1.mp3 به عنوان صدای اصلی سر ساعت
+          if [ -f "saat1.mp3" ]; then
+            cp saat1.mp3 app/src/main/res/raw/saat.mp3
+          else
+            cp saat.mp3 app/src/main/res/raw/saat.mp3 2>/dev/null || true
+          fi
+
           cp salavat.mp3 app/src/main/res/raw/salavat.mp3 2>/dev/null || true
+          if [ -f "nim.mp3" ]; then
+            cp nim.mp3 app/src/main/res/raw/nim.mp3
+          else
+            cp app/src/main/res/raw/saat.mp3 app/src/main/res/raw/nim.mp3 2>/dev/null || true
+          fi
 
           cat << 'EOF' > settings.gradle
           rootProject.name = "HourlyChimeApp"
@@ -46,7 +58,6 @@ jobs:
           }
           allprojects { repositories { google(); mavenCentral() } }
           EOF
-
           cat << 'EOF' > app/build.gradle
           plugins {
               id 'com.android.application'
@@ -59,8 +70,8 @@ jobs:
                   applicationId "com.example.hourlychime"
                   minSdk 23
                   targetSdk 34
-                  versionCode 26
-                  versionName "4.2"
+                  versionCode 28
+                  versionName "4.4"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_1_8
@@ -87,6 +98,7 @@ jobs:
               <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
               <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
               <application android:allowBackup="true" android:icon="@drawable/ic_launcher_haram" android:roundIcon="@drawable/ic_launcher_haram" android:label="ساعت حرم" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
@@ -94,9 +106,15 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-                  <receiver android:name=".HourlyReceiver" android:exported="false" />
-                  <receiver android:name=".BootReceiver" android:exported="true">
-                      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+                  <receiver android:name=".HourlyReceiver" android:exported="false" android:directBootAware="true" />
+                  <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true" android:directBootAware="true">
+                      <intent-filter android:priority="999">
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                      </intent-filter>
                   </receiver>
               </application>
           </manifest>
@@ -112,11 +130,12 @@ jobs:
           import android.media.*
           import android.net.Uri
           import android.os.*
+          import android.provider.Settings
           import android.view.*
           import android.widget.*
           import java.util.Calendar
           import kotlin.concurrent.thread
-
+          
           class MainActivity : Activity() {
               private var btnTestRef: Button? = null
               private var btnStopAllRef: Button? = null
@@ -162,7 +181,20 @@ jobs:
                           else { HourlyReceiver.can(this@MainActivity); text = "روشن کردن سامانه ساعت حرم"; (background as GradientDrawable).setColor(Color.parseColor("#0284C7")); st.text = "○ وضعیت برنامه: غیرفعال"; st.setTextColor(Color.parseColor("#94A3B8")) }
                       }
                   }
-                  c1.addView(st); c1.addView(btnToggle); ml.addView(c1)
+                  val btnBattery = Button(this).apply {
+                      text = "⚙️ مجوز اجرای دائم پس از روشن شدن گوشی"
+                      background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 18f; setStroke(1, Color.parseColor("#F59E0B")) }
+                      setTextColor(Color.parseColor("#FDE047")); textSize = 12f
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
+                      setOnClickListener {
+                          try {
+                              startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                          } catch (_: Exception) {
+                              startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                          }
+                      }
+                  }
+                  c1.addView(st); c1.addView(btnToggle); c1.addView(btnBattery); ml.addView(c1)
 
                   val c2 = card("#10B981")
                   c2.addView(TextView(this).apply { text = "🕊️ نوای ساعت امام هشتم (ع)"; textSize = 16f; setTextColor(Color.parseColor("#34D399")); typeface = Typeface.DEFAULT_BOLD })
@@ -201,20 +233,28 @@ jobs:
                   c4.addView(TextView(this).apply { text = "🎵 فایل‌های صوتی فعال"; textSize = 16f; setTextColor(Color.parseColor("#E2E8F0")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 10) })
                   val btnFH = Button(this).apply {
                       val has = p.getString("uri_hour", null) != null
-                      text = if (has) "صدای ساعت: فایل شخصی (بازگشت به saat)" else "صدای ساعت: فایل saat پیش‌فرض داخلی"
+                      text = if (has) "صدای سر ساعت: فایل شخصی (بازگشت به saat1)" else "صدای سر ساعت: فایل saat1 داخلی"
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 20f; setStroke(1, Color.parseColor("#38BDF8")) }
                       setTextColor(Color.parseColor("#38BDF8")); textSize = 13f
                       setOnClickListener { if (has) { p.edit().remove("uri_hour").apply(); recreate() } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*" }, 101) }
                   }
+                  val btnFHalf = Button(this).apply {
+                      val has = p.getString("uri_half", null) != null
+                      text = if (has) "صدای نیم‌ساعت: فایل شخصی (بازگشت به پیش‌فرض)" else "صدای نیم‌ساعت: فایل nim داخلی"
+                      background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 20f; setStroke(1, Color.parseColor("#FDE047")) }
+                      setTextColor(Color.parseColor("#FDE047")); textSize = 13f
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
+                      setOnClickListener { if (has) { p.edit().remove("uri_half").apply(); recreate() } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*" }, 103) }
+                  }
                   val btnFS = Button(this).apply {
                       val has = p.getString("uri_salawat", null) != null
-                      text = if (has) "صلوات ۸ و ۲۰: فایل شخصی (بازگشت به salavat)" else "صلوات ۸ و ۲۰: نوای salavat پیش‌فرض داخلی"
+                      text = if (has) "صلوات ۸ و ۲۰: فایل شخصی (بازگشت به پیش‌فرض)" else "صلوات ۸ و ۲۰: نوای salavat داخلی"
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 20f; setStroke(1, Color.parseColor("#34D399")) }
                       setTextColor(Color.parseColor("#34D399")); textSize = 13f
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
                       setOnClickListener { if (has) { p.edit().remove("uri_salawat").apply(); recreate() } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*" }, 102) }
                   }
-                  c4.addView(btnFH); c4.addView(btnFS); ml.addView(c4)
+                  c4.addView(btnFH); c4.addView(btnFHalf); c4.addView(btnFS); ml.addView(c4)
 
                   val btnStop = Button(this).apply {
                       btnStopAllRef = this; text = "⛔ توقف کامل پخش صدا"; setTextColor(Color.WHITE); visibility = View.GONE
@@ -234,7 +274,7 @@ jobs:
                               val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) % 12
                               val cnt = if (p.getBoolean("single_hourly_chime", false)) 1 else (if (h == 0) 12 else h)
                               text = "توقف تست ساعت"; (background as GradientDrawable).setColor(Color.parseColor("#DC2626")); btnStopAllRef?.visibility = View.VISIBLE
-                              HourlyReceiver.play(this@MainActivity, cnt) { runOnUiThread { resetBtns() } }
+                              HourlyReceiver.play(this@MainActivity, cnt, false) { runOnUiThread { resetBtns() } }
                           }
                       }
                   }
@@ -242,7 +282,7 @@ jobs:
                       text = "تست تک‌زنگ نیم‌ساعت"; setTextColor(Color.parseColor("#FDE047"))
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 22f; setStroke(2, Color.parseColor("#CA8A04")) }
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 12) }
-                      setOnClickListener { if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() } else { btnStopAllRef?.visibility = View.VISIBLE; HourlyReceiver.play(this@MainActivity, 1) { runOnUiThread { resetBtns() } } } }
+                      setOnClickListener { if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() } else { btnStopAllRef?.visibility = View.VISIBLE; HourlyReceiver.play(this@MainActivity, 1, true) { runOnUiThread { resetBtns() } } } }
                   }
                   val btnTS = Button(this).apply {
                       text = "تست نوای ساعت ۸ و ۲۰ (تک‌زنگ + صلوات)"; setTextColor(Color.parseColor("#34D399"))
@@ -251,6 +291,7 @@ jobs:
                   }
                   ml.addView(btnT); ml.addView(btnTH); ml.addView(btnTS)
                   sv.addView(ml); setContentView(sv)
+                  if (p.getBoolean("on", false)) HourlyReceiver.sch(this)
               }
 
               private fun resetBtns() {
@@ -258,7 +299,6 @@ jobs:
                   (btnTestRef?.background as? GradientDrawable)?.setColor(Color.parseColor("#1E293B"))
                   btnStopAllRef?.visibility = View.GONE
               }
-
               override fun onPause() { super.onPause(); HourlyReceiver.stop(); resetBtns() }
 
               override fun onActivityResult(req: Int, res: Int, d: Intent?) {
@@ -266,7 +306,8 @@ jobs:
                   if (res == RESULT_OK && d?.data != null) {
                       val u = d.data!!
                       try { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-                      getSharedPreferences("P", 0).edit().putString(if (req == 101) "uri_hour" else "uri_salawat", u.toString()).apply()
+                      val key = when (req) { 101 -> "uri_hour"; 103 -> "uri_half"; else -> "uri_salawat" }
+                      getSharedPreferences("P", 0).edit().putString(key, u.toString()).apply()
                       recreate()
                   }
               }
@@ -281,10 +322,10 @@ jobs:
                           val cal = Calendar.getInstance(); val h = cal.get(Calendar.HOUR_OF_DAY); val m = cal.get(Calendar.MINUTE); val p = c.getSharedPreferences("P", 0)
                           if (m in 0..4 && (h == 8 || h == 20) && p.getBoolean("salawat_8", true)) playSalawat(c) {}
                           else if (!(p.getBoolean("q", true) && (h >= 23 || h < 7))) {
-                              if (m in 25..35) { if (p.getBoolean("half", true)) play(c, 1) {} }
+                              if (m in 25..35) { if (p.getBoolean("half", true)) play(c, 1, true) {} }
                               else if (p.getBoolean("hour_enable", true)) {
                                   val c12 = h % 12
-                                  play(c, if (p.getBoolean("single_hourly_chime", false)) 1 else (if (c12 == 0) 12 else c12)) {}
+                                  play(c, if (p.getBoolean("single_hourly_chime", false)) 1 else (if (c12 == 0) 12 else c12), false) {}
                               }
                           }
                       }
@@ -322,14 +363,17 @@ jobs:
                       }
                   }
 
-                  fun play(c: Context, r: Int, onFinish: (() -> Unit)? = null) {
+                  fun play(c: Context, r: Int, isHalf: Boolean, onFinish: (() -> Unit)? = null) {
                       stop(); if (muteCall(c)) { onFinish?.invoke(); return }; isPlaying = true
-                      val p = c.getSharedPreferences("P", 0); val u = p.getString("uri_hour", null); val g = p.getLong("gap", 1000L)
+                      val p = c.getSharedPreferences("P", 0)
+                      val u = if (isHalf) p.getString("uri_half", null) else p.getString("uri_hour", null)
+                      val defaultRes = if (isHalf) R.raw.nim else R.raw.saat
+                      val g = p.getLong("gap", 1000L)
                       thread {
                           try {
                               for (idx in 0 until r) {
                                   if (!isPlaying || muteCall(c)) break
-                                  val pl = if (u != null) MediaPlayer.create(c, Uri.parse(u)) else MediaPlayer.create(c, R.raw.saat)
+                                  val pl = if (u != null) MediaPlayer.create(c, Uri.parse(u)) else MediaPlayer.create(c, defaultRes)
                                   if (pl != null) { mp = pl; pl.start(); var w = 0L; while (w < pl.duration + g && isPlaying && !muteCall(c)) { Thread.sleep(100); w += 100 }; pl.release(); mp = null }
                                   else Thread.sleep(1000)
                               }
@@ -350,7 +394,14 @@ jobs:
           }
 
           class BootReceiver : BroadcastReceiver() {
-              override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_BOOT_COMPLETED && c.getSharedPreferences("P", 0).getBoolean("on", false)) HourlyReceiver.sch(c) }
+              override fun onReceive(c: Context, i: Intent) {
+                  val act = i.action ?: return
+                  if (act == Intent.ACTION_BOOT_COMPLETED || act == Intent.ACTION_LOCKED_BOOT_COMPLETED || act == "android.intent.action.QUICKBOOT_POWERON" || act == "com.htc.intent.action.QUICKBOOT_POWERON" || act == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                      val ctx = if (Build.VERSION.SDK_INT >= 24) c.createDeviceProtectedStorageContext() else c
+                      val isOn = c.getSharedPreferences("P", 0).getBoolean("on", false) || ctx.getSharedPreferences("P", 0).getBoolean("on", false)
+                      if (isOn) HourlyReceiver.sch(c)
+                  }
+              }
           }
           EOF
 
@@ -360,5 +411,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v4.2-CustomIcon-APK
+          name: HaramClock-v4.4-APK
           path: app/build/outputs/apk/debug/*.apk
