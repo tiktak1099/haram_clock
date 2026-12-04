@@ -1,4 +1,4 @@
-name: Build Native Android APK
+name: Build Signed Release APK for Bazaar
 
 on:
   push:
@@ -24,7 +24,7 @@ jobs:
         with:
           gradle-version: '8.2'
 
-      - name: Build Project
+      - name: Build Signed Release
         run: |
           mkdir -p app/src/main/java/com/example/hourlychime app/src/main/res/drawable app/src/main/res/raw
           cp icon.png app/src/main/res/drawable/ic_launcher_haram.png 2>/dev/null || true
@@ -40,6 +40,13 @@ jobs:
             cp nim.mp3 app/src/main/res/raw/nim.mp3
           else
             cp app/src/main/res/raw/saat.mp3 app/src/main/res/raw/nim.mp3 2>/dev/null || true
+          fi
+
+          # استفاده از کلید امضای موجود در مخزن یا ساخت کلید جدید در صورت نبودن
+          if [ -f "haram-release-key.jks" ]; then
+            cp haram-release-key.jks app/haram-release-key.jks
+          else
+            keytool -genkeypair -v -keystore app/haram-release-key.jks -alias haramkey -keyalg RSA -keysize 2048 -validity 10000 -storepass HaramClock2026 -keypass HaramClock2026 -dname "CN=HaramClock, OU=Dev, O=HaramApp, L=Mashhad, S=Khorasan, C=IR"
           fi
 
           cat << 'EOF' > settings.gradle
@@ -70,8 +77,23 @@ jobs:
                   applicationId "com.example.hourlychime"
                   minSdk 23
                   targetSdk 34
-                  versionCode 31
-                  versionName "5.2"
+                  versionCode 32
+                  versionName "5.3"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file("haram-release-key.jks")
+                      storePassword "HaramClock2026"
+                      keyAlias "haramkey"
+                      keyPassword "HaramClock2026"
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                      shrinkResources false
+                  }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_1_8
@@ -166,7 +188,6 @@ jobs:
                   val dm = resources.displayMetrics
                   val imgSize = (dm.widthPixels * 0.44).toInt()
 
-                  // --- نمای صفحه اصلی (تصویر ساعت حرم در بالا و نوشته‌ها در پایین) ---
                   val homeScroll = ScrollView(this).apply {
                       setBackgroundResource(R.drawable.bg_blurred_haram)
                       isFillViewport = true
@@ -175,7 +196,6 @@ jobs:
                       orientation = 1; gravity = Gravity.CENTER_HORIZONTAL; setPadding(45, 55, 45, 50)
                   }
 
-                  // قاب تصویر آیکون ساعت حرم در بالای صفحه
                   val imgFrame = LinearLayout(this).apply {
                       gravity = Gravity.CENTER
                       setPadding(12, 12, 12, 12)
@@ -194,7 +214,6 @@ jobs:
                   imgFrame.addView(haramImage)
                   homeRoot.addView(imgFrame)
 
-                  // نوشته‌ها از پایین تصویر شروع می‌شوند
                   homeRoot.addView(TextView(this).apply {
                       text = "ساعت حرم امام رضا (ع)"; textSize = 24f; setTextColor(Color.parseColor("#F59E0B"))
                       typeface = Typeface.DEFAULT_BOLD; gravity = 1
@@ -254,7 +273,6 @@ jobs:
                   homeScroll.addView(homeRoot)
                   homeView = homeScroll
 
-                  // --- نمای صفحه تنظیمات برنامه ---
                   val sv = ScrollView(this).apply { setBackgroundResource(R.drawable.bg_blurred_haram); isFillViewport = true }
                   val ml = LinearLayout(this).apply { orientation = 1; setPadding(35, 40, 35, 45) }
 
@@ -311,7 +329,7 @@ jobs:
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
                       setOnClickListener { if (has) { p.edit().remove("uri_half").apply(); recreate() } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*" }, 103) }
                   }
-                  val btnFS = Button(this).apply {
+val btnFS = Button(this).apply {
                       val has = p.getString("uri_salawat", null) != null
                       text = if (has) "صلوات ۸ و ۲۰: فایل شخصی (بازگشت به پیش‌فرض)" else "صلوات ۸ و ۲۰: نوای salavat داخلی"
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 20f; setStroke(1, Color.parseColor("#34D399")) }
@@ -533,11 +551,14 @@ jobs:
           }
           EOF
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+      - name: Build Signed Release APK and AAB
+        run: gradle assembleRelease bundleRelease
 
-      - name: Upload APK
+      - name: Upload Release Package and Keystore
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v5.2-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: HaramClock-v5.3-Bazaar-Release
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            app/haram-release-key.jks                  
