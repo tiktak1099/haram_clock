@@ -28,8 +28,7 @@ jobs:
         run: |
           mkdir -p app/src/main/java/com/example/hourlychime app/src/main/res/drawable app/src/main/res/raw
           cp icon.png app/src/main/res/drawable/ic_launcher_haram.png 2>/dev/null || true
-          
-          # کپی فایل saat1.mp3 به عنوان صدای اصلی سر ساعت
+
           if [ -f "saat1.mp3" ]; then
             cp saat1.mp3 app/src/main/res/raw/saat.mp3
           else
@@ -58,6 +57,7 @@ jobs:
           }
           allprojects { repositories { google(); mavenCentral() } }
           EOF
+
           cat << 'EOF' > app/build.gradle
           plugins {
               id 'com.android.application'
@@ -70,8 +70,8 @@ jobs:
                   applicationId "com.example.hourlychime"
                   minSdk 23
                   targetSdk 34
-                  versionCode 28
-                  versionName "4.4"
+                  versionCode 29
+                  versionName "5.0"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_1_8
@@ -119,7 +119,7 @@ jobs:
               </application>
           </manifest>
           EOF
-
+ 
           cat << 'EOF' > app/src/main/java/com/example/hourlychime/MainActivity.kt
           package com.example.hourlychime
           import android.app.*
@@ -135,10 +135,14 @@ jobs:
           import android.widget.*
           import java.util.Calendar
           import kotlin.concurrent.thread
-          
+
           class MainActivity : Activity() {
+              private var inSettings = false
+              private var homeView: View? = null
+              private var settingsView: View? = null
               private var btnTestRef: Button? = null
               private var btnStopAllRef: Button? = null
+              private var btnStopHomeRef: Button? = null
 
               private fun card(c: String): LinearLayout = LinearLayout(this).apply {
                   orientation = 1; setPadding(35, 30, 35, 30)
@@ -158,43 +162,88 @@ jobs:
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
                   val p = getSharedPreferences("P", 0)
-                  val sv = ScrollView(this).apply { setBackgroundResource(R.drawable.bg_blurred_haram); isFillViewport = true }
-                  val ml = LinearLayout(this).apply { orientation = 1; setPadding(35, 45, 35, 45) }
 
-                  ml.addView(TextView(this).apply { text = "ساعت حرم امام رضا (ع)"; textSize = 23f; setTextColor(Color.parseColor("#F59E0B")); typeface = Typeface.DEFAULT_BOLD; gravity = 1 })
-                  ml.addView(TextView(this).apply { text = "السلام علیک یا علی بن موسی الرضا"; textSize = 13f; setTextColor(Color.parseColor("#7DD3FC")); gravity = 1; setPadding(0, 6, 0, 28) })
+                  // --- نمای صفحه اصلی (خلوت و مینیمال) ---
+                  val homeRoot = LinearLayout(this).apply {
+                      orientation = 1; gravity = Gravity.CENTER; setPadding(45, 60, 45, 60)
+                      setBackgroundResource(R.drawable.bg_blurred_haram)
+                  }
 
-                  val c1 = card("#F59E0B")
+                  homeRoot.addView(TextView(this).apply {
+                      text = "ساعت حرم امام رضا (ع)"; textSize = 25f; setTextColor(Color.parseColor("#F59E0B"))
+                      typeface = Typeface.DEFAULT_BOLD; gravity = 1
+                  })
+                  homeRoot.addView(TextView(this).apply {
+                      text = "السلام علیک یا علی بن موسی الرضا"; textSize = 14f; setTextColor(Color.parseColor("#7DD3FC"))
+                      gravity = 1; setPadding(0, 10, 0, 50)
+                  })
+
+                  val homeCard = card("#F59E0B").apply {
+                      gravity = Gravity.CENTER; setPadding(40, 45, 40, 45)
+                  }
                   val st = TextView(this).apply {
                       val on = p.getBoolean("on", false)
-                      text = if (on) "● وضعیت برنامه: فعال" else "○ وضعیت برنامه: غیرفعال"
-                      textSize = 14f; setTextColor(if (on) Color.parseColor("#34D399") else Color.parseColor("#94A3B8")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 15)
+                      text = if (on) "● وضعیت سامانه: فعال" else "○ وضعیت سامانه: غیرفعال"
+                      textSize = 16f; setTextColor(if (on) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
+                      typeface = Typeface.DEFAULT_BOLD; gravity = 1; setPadding(0, 0, 0, 30)
                   }
                   val btnToggle = Button(this).apply {
                       val on = p.getBoolean("on", false)
-                      text = if (on) "خاموش کردن سرویس زنگ" else "روشن کردن سامانه ساعت حرم"
-                      background = GradientDrawable().apply { setColor(if (on) Color.parseColor("#DC2626") else Color.parseColor("#0284C7")); cornerRadius = 24f }
-                      setTextColor(Color.WHITE); textSize = 15f
+                      text = if (on) "خاموش کردن برنامه" else "روشن کردن برنامه"
+                      background = GradientDrawable().apply { setColor(if (on) Color.parseColor("#DC2626") else Color.parseColor("#0284C7")); cornerRadius = 28f }
+                      setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD; setPadding(30, 30, 30, 30)
+                      layoutParams = LinearLayout.LayoutParams(-1, -2)
                       setOnClickListener {
                           val n = !p.getBoolean("on", false); p.edit().putBoolean("on", n).apply()
-                          if (n) { HourlyReceiver.sch(this@MainActivity); text = "خاموش کردن سرویس زنگ"; (background as GradientDrawable).setColor(Color.parseColor("#DC2626")); st.text = "● وضعیت برنامه: فعال"; st.setTextColor(Color.parseColor("#34D399")) }
-                          else { HourlyReceiver.can(this@MainActivity); text = "روشن کردن سامانه ساعت حرم"; (background as GradientDrawable).setColor(Color.parseColor("#0284C7")); st.text = "○ وضعیت برنامه: غیرفعال"; st.setTextColor(Color.parseColor("#94A3B8")) }
-                      }
-                  }
-                  val btnBattery = Button(this).apply {
-                      text = "⚙️ مجوز اجرای دائم پس از روشن شدن گوشی"
-                      background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 18f; setStroke(1, Color.parseColor("#F59E0B")) }
-                      setTextColor(Color.parseColor("#FDE047")); textSize = 12f
-                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
-                      setOnClickListener {
-                          try {
-                              startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-                          } catch (_: Exception) {
-                              startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                          if (n) {
+                              HourlyReceiver.sch(this@MainActivity)
+                              text = "خاموش کردن برنامه"; (background as GradientDrawable).setColor(Color.parseColor("#DC2626"))
+                              st.text = "● وضعیت سامانه: فعال"; st.setTextColor(Color.parseColor("#34D399"))
+                          } else {
+                              HourlyReceiver.can(this@MainActivity)
+                              text = "روشن کردن برنامه"; (background as GradientDrawable).setColor(Color.parseColor("#0284C7"))
+                              st.text = "○ وضعیت سامانه: غیرفعال"; st.setTextColor(Color.parseColor("#94A3B8"))
                           }
                       }
                   }
-                  c1.addView(st); c1.addView(btnToggle); c1.addView(btnBattery); ml.addView(c1)
+                  homeCard.addView(st); homeCard.addView(btnToggle)
+                  homeRoot.addView(homeCard)
+
+                  val btnOpenSettings = Button(this).apply {
+                      text = "⚙️ تنظیمات برنامه"
+                      background = GradientDrawable().apply { setColor(Color.parseColor("#800A192F")); cornerRadius = 26f; setStroke(2, Color.parseColor("#38BDF8")) }
+                      setTextColor(Color.parseColor("#38BDF8")); textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setPadding(25, 25, 25, 25)
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 10, 0, 0) }
+                      setOnClickListener { showSettings() }
+                  }
+                  homeRoot.addView(btnOpenSettings)
+
+                  val btnStopHome = Button(this).apply {
+                      btnStopHomeRef = this; text = "⛔ توقف پخش صدا"; setTextColor(Color.WHITE); visibility = View.GONE
+                      background = GradientDrawable().apply { setColor(Color.parseColor("#B91C1C")); cornerRadius = 24f }
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 20, 0, 0) }
+                      setOnClickListener { HourlyReceiver.stop(); resetBtns() }
+                  }
+                  homeRoot.addView(btnStopHome)
+                  homeView = homeRoot
+
+                  // --- نمای صفحه تنظیمات برنامه ---
+                  val sv = ScrollView(this).apply { setBackgroundResource(R.drawable.bg_blurred_haram); isFillViewport = true }
+                  val ml = LinearLayout(this).apply { orientation = 1; setPadding(35, 40, 35, 45) }
+
+                  val topBar = LinearLayout(this).apply { orientation = 0; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, 24) }
+                  val btnBack = Button(this).apply {
+                      text = "→ بازگشت"
+                      background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 20f; setStroke(1, Color.parseColor("#F59E0B")) }
+                      setTextColor(Color.parseColor("#F59E0B")); textSize = 14f; setPadding(24, 12, 24, 12)
+                      setOnClickListener { showHome() }
+                  }
+                  val settingsTitle = TextView(this).apply {
+                      text = "تنظیمات برنامه"; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                      layoutParams = LinearLayout.LayoutParams(0, -2, 1f); gravity = Gravity.END
+                  }
+                  topBar.addView(btnBack); topBar.addView(settingsTitle)
+                  ml.addView(topBar)
 
                   val c2 = card("#10B981")
                   c2.addView(TextView(this).apply { text = "🕊️ نوای ساعت امام هشتم (ع)"; textSize = 16f; setTextColor(Color.parseColor("#34D399")); typeface = Typeface.DEFAULT_BOLD })
@@ -212,7 +261,7 @@ jobs:
                           override fun onNothingSelected(p0: AdapterView<*>?) {}
                       }
                   }
-                  val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
+                    val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
                   val swQuiet = sw("بی‌صدا در شب (۲۳:۰۰ الی ۰۷:۰۰)", p.getBoolean("q", true), "#A78BFA").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("q", c).apply() } }
                   val swCall = sw("قطع پخش صدا در هنگام مکالمه تلفنی", p.getBoolean("mute_in_call", true), "#FB7185").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("mute_in_call", c).apply() } }
 
@@ -230,7 +279,7 @@ jobs:
                   c3.addView(swHour); c3.addView(spMode); c3.addView(swHalf); c3.addView(swQuiet); c3.addView(swCall); c3.addView(spGap); ml.addView(c3)
 
                   val c4 = card("#334155")
-                  c4.addView(TextView(this).apply { text = "🎵 فایل‌های صوتی فعال"; textSize = 16f; setTextColor(Color.parseColor("#E2E8F0")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 10) })
+                  c4.addView(TextView(this).apply { text = "🎵 فایل‌های صوتی و دسترسی‌ها"; textSize = 16f; setTextColor(Color.parseColor("#E2E8F0")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 10) })
                   val btnFH = Button(this).apply {
                       val has = p.getString("uri_hour", null) != null
                       text = if (has) "صدای سر ساعت: فایل شخصی (بازگشت به saat1)" else "صدای سر ساعت: فایل saat1 داخلی"
@@ -254,7 +303,17 @@ jobs:
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
                       setOnClickListener { if (has) { p.edit().remove("uri_salawat").apply(); recreate() } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*" }, 102) }
                   }
-                  c4.addView(btnFH); c4.addView(btnFHalf); c4.addView(btnFS); ml.addView(c4)
+                  val btnBattery = Button(this).apply {
+                      text = "⚙️ مجوز اجرای دائم پس از روشن شدن گوشی"
+                      background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 18f; setStroke(1, Color.parseColor("#F59E0B")) }
+                      setTextColor(Color.parseColor("#FDE047")); textSize = 12f
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
+                      setOnClickListener {
+                          try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                          catch (_: Exception) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+                      }
+                  }
+                  c4.addView(btnFH); c4.addView(btnFHalf); c4.addView(btnFS); c4.addView(btnBattery); ml.addView(c4)
 
                   val btnStop = Button(this).apply {
                       btnStopAllRef = this; text = "⛔ توقف کامل پخش صدا"; setTextColor(Color.WHITE); visibility = View.GONE
@@ -290,15 +349,34 @@ jobs:
                       setOnClickListener { if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() } else { btnStopAllRef?.visibility = View.VISIBLE; HourlyReceiver.playSalawat(this@MainActivity) { runOnUiThread { resetBtns() } } } }
                   }
                   ml.addView(btnT); ml.addView(btnTH); ml.addView(btnTS)
-                  sv.addView(ml); setContentView(sv)
+                  sv.addView(ml)
+                  settingsView = sv
+
+                  setContentView(homeView)
                   if (p.getBoolean("on", false)) HourlyReceiver.sch(this)
+              }
+
+              private fun showSettings() {
+                  inSettings = true
+                  setContentView(settingsView)
+              }
+
+              private fun showHome() {
+                  inSettings = false
+                  setContentView(homeView)
+              }
+
+              override fun onBackPressed() {
+                  if (inSettings) showHome() else super.onBackPressed()
               }
 
               private fun resetBtns() {
                   btnTestRef?.text = "تست صدای ساعت جاری"
                   (btnTestRef?.background as? GradientDrawable)?.setColor(Color.parseColor("#1E293B"))
                   btnStopAllRef?.visibility = View.GONE
+                  btnStopHomeRef?.visibility = View.GONE
               }
+
               override fun onPause() { super.onPause(); HourlyReceiver.stop(); resetBtns() }
 
               override fun onActivityResult(req: Int, res: Int, d: Intent?) {
@@ -312,8 +390,7 @@ jobs:
                   }
               }
           }
-
-          class HourlyReceiver : BroadcastReceiver() {
+         class HourlyReceiver : BroadcastReceiver() {
               override fun onReceive(c: Context, i: Intent) {
                   val wl = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Haram:Lock")
                   wl.acquire(60000L)
@@ -411,5 +488,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v4.4-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: HaramClock-v5.0-APK
+          path: app/build/outputs/apk/debug/*.apk       
