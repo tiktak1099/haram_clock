@@ -181,8 +181,7 @@ jobs:
                       trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.argb(120, Color.red(ac), Color.green(ac), Color.blue(ac)), Color.parseColor("#334155")))
                   }
               }
-
-              override fun onCreate(b: Bundle?) {
+                            override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
                   val p = getSharedPreferences("P", 0)
                   val dm = resources.displayMetrics
@@ -329,7 +328,7 @@ jobs:
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
                       setOnClickListener { if (has) { p.edit().remove("uri_half").apply(); recreate() } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*" }, 103) }
                   }
-val btnFS = Button(this).apply {
+                  val btnFS = Button(this).apply {
                       val has = p.getString("uri_salawat", null) != null
                       text = if (has) "صلوات ۸ و ۲۰: فایل شخصی (بازگشت به پیش‌فرض)" else "صلوات ۸ و ۲۰: نوای salavat داخلی"
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 20f; setStroke(1, Color.parseColor("#34D399")) }
@@ -459,7 +458,6 @@ val btnFS = Button(this).apply {
                       try { mp?.let { if (it.isPlaying) it.stop(); it.reset(); it.release() } } catch (_: Exception) {}
                       mp = null
                   }
-
                   private fun playGapless(c: Context, uriStr: String?, resId: Int, times: Int) {
                       if (times <= 0 || !isPlaying || muteCall(c)) return
                       val latch = CountDownLatch(1)
@@ -561,4 +559,4 @@ val btnFS = Button(this).apply {
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/bundle/release/*.aab
-            app/haram-release-key.jks                  
+            app/haram-release-key.jks
