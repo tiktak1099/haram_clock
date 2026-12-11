@@ -1,4 +1,4 @@
-name: Build Signed Release APK for Bazaar
+name: Build Clean Release APK for Bazaar
 
 on:
   push:
@@ -24,9 +24,9 @@ jobs:
         with:
           gradle-version: '8.2'
 
-      - name: Build Signed Release
+      - name: Build Clean Release
         run: |
-          mkdir -p app/src/main/java/com/example/hourlychime app/src/main/res/drawable app/src/main/res/raw
+          mkdir -p app/src/main/java/ir/tiktak/haramclock app/src/main/res/drawable app/src/main/res/raw
           cp icon.png app/src/main/res/drawable/ic_launcher_haram.png 2>/dev/null || true
 
           if [ -f "saat1.mp3" ]; then
@@ -42,15 +42,14 @@ jobs:
             cp app/src/main/res/raw/saat.mp3 app/src/main/res/raw/nim.mp3 2>/dev/null || true
           fi
 
-          # استفاده از کلید امضای موجود در مخزن یا ساخت کلید جدید در صورت نبودن
           if [ -f "haram-release-key.jks" ]; then
             cp haram-release-key.jks app/haram-release-key.jks
           else
-            keytool -genkeypair -v -keystore app/haram-release-key.jks -alias haramkey -keyalg RSA -keysize 2048 -validity 10000 -storepass HaramClock2026 -keypass HaramClock2026 -dname "CN=HaramClock, OU=Dev, O=HaramApp, L=Mashhad, S=Khorasan, C=IR"
+            keytool -genkeypair -v -keystore app/haram-release-key.jks -alias haramkey -keyalg RSA -keysize 2048 -validity 10000 -storepass HaramClock2026 -keypass HaramClock2026 -dname "CN=HaramClock, OU=Dev, O=TiktakApp, L=Mashhad, S=Khorasan, C=IR"
           fi
 
           cat << 'EOF' > settings.gradle
-          rootProject.name = "HourlyChimeApp"
+          rootProject.name = "HaramClockApp"
           include ':app'
           EOF
 
@@ -71,14 +70,14 @@ jobs:
               id 'org.jetbrains.kotlin.android'
           }
           android {
-              namespace 'com.example.hourlychime'
+              namespace 'ir.tiktak.haramclock'
               compileSdk 34
               defaultConfig {
-                  applicationId "com.example.hourlychime"
+                  applicationId "ir.tiktak.haramclock"
                   minSdk 23
                   targetSdk 34
-                  versionCode 32
-                  versionName "5.3"
+                  versionCode 1
+                  versionName "1.0"
               }
               signingConfigs {
                   release {
@@ -118,9 +117,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
               <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-              <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
               <application android:allowBackup="true" android:icon="@drawable/ic_launcher_haram" android:roundIcon="@drawable/ic_launcher_haram" android:label="ساعت حرم" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
@@ -128,13 +125,10 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-                  <receiver android:name=".HourlyReceiver" android:exported="false" android:directBootAware="true" />
-                  <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true" android:directBootAware="true">
-                      <intent-filter android:priority="999">
+                  <receiver android:name=".HourlyReceiver" android:exported="false" />
+                  <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true">
+                      <intent-filter>
                           <action android:name="android.intent.action.BOOT_COMPLETED" />
-                          <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
-                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
                           <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                       </intent-filter>
                   </receiver>
@@ -142,8 +136,8 @@ jobs:
           </manifest>
           EOF
 
-          cat << 'EOF' > app/src/main/java/com/example/hourlychime/MainActivity.kt
-          package com.example.hourlychime
+          cat << 'EOF' > app/src/main/java/ir/tiktak/haramclock/MainActivity.kt
+          package ir.tiktak.haramclock
           import android.app.*
           import android.content.*
           import android.content.res.ColorStateList
@@ -181,7 +175,8 @@ jobs:
                       trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.argb(120, Color.red(ac), Color.green(ac), Color.blue(ac)), Color.parseColor("#334155")))
                   }
               }
-                            override fun onCreate(b: Bundle?) {
+
+              override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
                   val p = getSharedPreferences("P", 0)
                   val dm = resources.displayMetrics
@@ -240,6 +235,7 @@ jobs:
                       setOnClickListener {
                           val n = !p.getBoolean("on", false); p.edit().putBoolean("on", n).apply()
                           if (n) {
+                              checkAlarmPermission()
                               HourlyReceiver.sch(this@MainActivity)
                               text = "خاموش کردن برنامه"; (background as GradientDrawable).setColor(Color.parseColor("#DC2626"))
                               st.text = "● وضعیت سامانه: فعال"; st.setTextColor(Color.parseColor("#34D399"))
@@ -337,13 +333,12 @@ jobs:
                       setOnClickListener { if (has) { p.edit().remove("uri_salawat").apply(); recreate() } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*" }, 102) }
                   }
                   val btnBattery = Button(this).apply {
-                      text = "⚙️ مجوز اجرای دائم پس از روشن شدن گوشی"
+                      text = "⚙️ تنظیمات برنامه در گوشی (شروع خودکار و باتری)"
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 18f; setStroke(1, Color.parseColor("#F59E0B")) }
                       setTextColor(Color.parseColor("#FDE047")); textSize = 12f
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
                       setOnClickListener {
-                          try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
-                          catch (_: Exception) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+                          try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
                       }
                   }
                   c4.addView(btnFH); c4.addView(btnFHalf); c4.addView(btnFS); c4.addView(btnBattery); ml.addView(c4)
@@ -389,19 +384,18 @@ jobs:
                   if (p.getBoolean("on", false)) HourlyReceiver.sch(this)
               }
 
-              private fun showSettings() {
-                  inSettings = true
-                  setContentView(settingsView)
+              private fun checkAlarmPermission() {
+                  if (Build.VERSION.SDK_INT >= 31) {
+                      val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                      if (!am.canScheduleExactAlarms()) {
+                          try { startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+                      }
+                  }
               }
 
-              private fun showHome() {
-                  inSettings = false
-                  setContentView(homeView)
-              }
-
-              override fun onBackPressed() {
-                  if (inSettings) showHome() else super.onBackPressed()
-              }
+              private fun showSettings() { inSettings = true; setContentView(settingsView) }
+              private fun showHome() { inSettings = false; setContentView(homeView) }
+              override fun onBackPressed() { if (inSettings) showHome() else super.onBackPressed() }
 
               private fun resetBtns() {
                   btnTestRef?.text = "تست صدای ساعت جاری"
@@ -458,6 +452,7 @@ jobs:
                       try { mp?.let { if (it.isPlaying) it.stop(); it.reset(); it.release() } } catch (_: Exception) {}
                       mp = null
                   }
+
                   private fun playGapless(c: Context, uriStr: String?, resId: Int, times: Int) {
                       if (times <= 0 || !isPlaying || muteCall(c)) return
                       val latch = CountDownLatch(1)
@@ -472,25 +467,15 @@ jobs:
                       player.setOnCompletionListener { p ->
                           remaining--
                           if (remaining > 0 && isPlaying && !muteCall(c)) {
-                              try {
-                                  p.seekTo(0)
-                                  p.start()
-                              } catch (_: Exception) {
-                                  latch.countDown()
-                              }
-                          } else {
-                              latch.countDown()
-                          }
+                              try { p.seekTo(0); p.start() } catch (_: Exception) { latch.countDown() }
+                          } else { latch.countDown() }
                       }
                       player.setOnErrorListener { _, _, _ -> latch.countDown(); true }
 
                       try {
                           player.start()
                           while (latch.count > 0) {
-                              if (!isPlaying || muteCall(c)) {
-                                  latch.countDown()
-                                  break
-                              }
+                              if (!isPlaying || muteCall(c)) { latch.countDown(); break }
                               Thread.sleep(50)
                           }
                       } catch (_: Exception) {}
@@ -506,9 +491,7 @@ jobs:
                       thread {
                           try {
                               playGapless(c, uH, R.raw.saat, 1)
-                              if (isPlaying && !muteCall(c)) {
-                                  playGapless(c, uS, R.raw.salavat, 1)
-                              }
+                              if (isPlaying && !muteCall(c)) playGapless(c, uS, R.raw.salavat, 1)
                           } finally { isPlaying = false; onFinish?.invoke() }
                       }
                   }
@@ -519,18 +502,28 @@ jobs:
                       val u = if (isHalf) p.getString("uri_half", null) else p.getString("uri_hour", null)
                       val defaultRes = if (isHalf) R.raw.nim else R.raw.saat
                       thread {
-                          try {
-                              playGapless(c, u, defaultRes, r)
-                          } finally { isPlaying = false; onFinish?.invoke() }
+                          try { playGapless(c, u, defaultRes, r) } finally { isPlaying = false; onFinish?.invoke() }
                       }
                   }
 
                   fun sch(c: Context) {
                       val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
                       val pi = PendingIntent.getBroadcast(c, 101, Intent(c, HourlyReceiver::class.java).apply { flags = Intent.FLAG_RECEIVER_FOREGROUND }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                      val now = Calendar.getInstance(); val next = Calendar.getInstance().apply { set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0); if (now.get(Calendar.MINUTE) < 30) set(Calendar.MINUTE, 30) else { add(Calendar.HOUR_OF_DAY, 1); set(Calendar.MINUTE, 0) } }
-                      if (Build.VERSION.SDK_INT >= 21) am.setAlarmClock(AlarmManager.AlarmClockInfo(next.timeInMillis, PendingIntent.getActivity(c, 102, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)), pi)
-                      else am.setExact(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
+                      val now = Calendar.getInstance()
+                      val next = Calendar.getInstance().apply {
+                          set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                          if (now.get(Calendar.MINUTE) < 30) set(Calendar.MINUTE, 30)
+                          else { add(Calendar.HOUR_OF_DAY, 1); set(Calendar.MINUTE, 0) }
+                      }
+                      if (Build.VERSION.SDK_INT >= 23) {
+                          if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                              am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
+                          } else {
+                              am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
+                          }
+                      } else {
+                          am.setExact(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
+                      }
                   }
 
                   fun can(c: Context) { (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(PendingIntent.getBroadcast(c, 101, Intent(c, HourlyReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)) }
@@ -540,23 +533,20 @@ jobs:
           class BootReceiver : BroadcastReceiver() {
               override fun onReceive(c: Context, i: Intent) {
                   val act = i.action ?: return
-                  if (act == Intent.ACTION_BOOT_COMPLETED || act == Intent.ACTION_LOCKED_BOOT_COMPLETED || act == "android.intent.action.QUICKBOOT_POWERON" || act == "com.htc.intent.action.QUICKBOOT_POWERON" || act == Intent.ACTION_MY_PACKAGE_REPLACED) {
-                      val ctx = if (Build.VERSION.SDK_INT >= 24) c.createDeviceProtectedStorageContext() else c
-                      val isOn = c.getSharedPreferences("P", 0).getBoolean("on", false) || ctx.getSharedPreferences("P", 0).getBoolean("on", false)
-                      if (isOn) HourlyReceiver.sch(c)
+                  if (act == Intent.ACTION_BOOT_COMPLETED || act == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                      if (c.getSharedPreferences("P", 0).getBoolean("on", false)) HourlyReceiver.sch(c)
                   }
               }
           }
           EOF
 
-      - name: Build Signed Release APK and AAB
-        run: gradle assembleRelease bundleRelease
+      - name: Build Clean Release APK
+        run: gradle assembleRelease
 
-      - name: Upload Release Package and Keystore
+      - name: Upload Clean Release
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v5.3-Bazaar-Release
+          name: HaramClock-v1.0-CleanRelease
           path: |
             app/build/outputs/apk/release/*.apk
-            app/build/outputs/bundle/release/*.aab
             app/haram-release-key.jks
