@@ -86,8 +86,8 @@ jobs:
                   applicationId "ir.tiktak.haramclock"
                   minSdk 23
                   targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
+                  versionCode 2
+                  versionName "1.1"
               }
               signingConfigs {
                   release {
@@ -449,7 +449,7 @@ jobs:
 
               companion object {
                   @Volatile var isPlaying = false
-                  private var mp: MediaPlayer? = null
+                  private val activePlayers = java.util.Collections.synchronizedList(mutableListOf<MediaPlayer>())
 
                   private fun muteCall(c: Context): Boolean {
                       if (!c.getSharedPreferences("P", 0).getBoolean("mute_in_call", true)) return false
@@ -459,39 +459,66 @@ jobs:
 
                   fun stop() {
                       isPlaying = false
-                      try { mp?.let { if (it.isPlaying) it.stop(); it.reset(); it.release() } } catch (_: Exception) {}
-                      mp = null
+                      synchronized(activePlayers) {
+                          for (p in activePlayers) {
+                              try { if (p.isPlaying) p.stop(); p.reset(); p.release() } catch (_: Exception) {}
+                          }
+                          activePlayers.clear()
+                      }
                   }
 
-                  private fun playGapless(c: Context, uriStr: String?, resId: Int, times: Int) {
-                      if (times <= 0 || !isPlaying || muteCall(c)) return
-                      val latch = CountDownLatch(1)
-                      val player = try {
+                  private fun createPreparedPlayer(c: Context, uriStr: String?, resId: Int): MediaPlayer? {
+                      return try {
                           if (uriStr != null) MediaPlayer.create(c, Uri.parse(uriStr)) else MediaPlayer.create(c, resId)
                       } catch (_: Exception) { null }
+                  }
 
-                      if (player == null) return
-                      mp = player
-                      var remaining = times
+                  // زنجیره‌سازی سخت‌افزاری با setNextMediaPlayer برای حذف حتی ۱ میلی‌ثانیه مکث بین ضربات
+                  private fun playZeroGapChain(c: Context, items: List<Pair<String?, Int>>) {
+                      if (items.isEmpty() || !isPlaying || muteCall(c)) return
+                      val latch = CountDownLatch(1)
+                      val players = mutableListOf<MediaPlayer>()
 
-                      player.setOnCompletionListener { p ->
-                          remaining--
-                          if (remaining > 0 && isPlaying && !muteCall(c)) {
-                              try { p.seekTo(0); p.start() } catch (_: Exception) { latch.countDown() }
-                          } else { latch.countDown() }
+                      for ((u, res) in items) {
+                          if (!isPlaying || muteCall(c)) break
+                          val p = createPreparedPlayer(c, u, res)
+                          if (p != null) {
+                              players.add(p)
+                              activePlayers.add(p)
+                          }
                       }
-                      player.setOnErrorListener { _, _, _ -> latch.countDown(); true }
+
+                      if (players.isEmpty()) return
+
+                      for (idx in 0 until players.size - 1) {
+                          try {
+                              players[idx].setNextMediaPlayer(players[idx + 1])
+                          } catch (_: Exception) {}
+                      }
+
+                      val lastPlayer = players.last()
+                      lastPlayer.setOnCompletionListener { latch.countDown() }
+                      for (p in players) {
+                          p.setOnErrorListener { _, _, _ -> latch.countDown(); true }
+                      }
 
                       try {
-                          player.start()
+                          players[0].start()
                           while (latch.count > 0) {
-                              if (!isPlaying || muteCall(c)) { latch.countDown(); break }
-                              Thread.sleep(50)
+                              if (!isPlaying || muteCall(c)) {
+                                  latch.countDown()
+                                  break
+                              }
+                              Thread.sleep(40)
                           }
                       } catch (_: Exception) {}
                       finally {
-                          try { if (player.isPlaying) player.stop(); player.reset(); player.release() } catch (_: Exception) {}
-                          if (mp == player) mp = null
+                          synchronized(activePlayers) {
+                              for (p in players) {
+                                  try { if (p.isPlaying) p.stop(); p.reset(); p.release() } catch (_: Exception) {}
+                                  activePlayers.remove(p)
+                              }
+                          }
                       }
                   }
 
@@ -500,8 +527,8 @@ jobs:
                       val p = c.getSharedPreferences("P", 0); val uH = p.getString("uri_hour", null); val uS = p.getString("uri_salawat", null)
                       thread {
                           try {
-                              playGapless(c, uH, R.raw.saat, 1)
-                              if (isPlaying && !muteCall(c)) playGapless(c, uS, R.raw.salavat, 1)
+                              val list = listOf(Pair(uH, R.raw.saat), Pair(uS, R.raw.salavat))
+                              playZeroGapChain(c, list)
                           } finally { isPlaying = false; onFinish?.invoke() }
                       }
                   }
@@ -512,7 +539,10 @@ jobs:
                       val u = if (isHalf) p.getString("uri_half", null) else p.getString("uri_hour", null)
                       val defaultRes = if (isHalf) R.raw.nim else R.raw.saat
                       thread {
-                          try { playGapless(c, u, defaultRes, r) } finally { isPlaying = false; onFinish?.invoke() }
+                          try {
+                              val list = List(r) { Pair(u, defaultRes) }
+                              playZeroGapChain(c, list)
+                          } finally { isPlaying = false; onFinish?.invoke() }
                       }
                   }
 
@@ -556,7 +586,7 @@ jobs:
       - name: Upload Clean Release
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v1.0-CleanRelease
+          name: HaramClock-v1.1-ZeroGapRelease
           path: |
             app/build/outputs/apk/release/*.apk
             app/haram-release-key.jks
