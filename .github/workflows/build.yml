@@ -86,8 +86,8 @@ jobs:
                   applicationId "ir.tiktak.haramclock"
                   minSdk 23
                   targetSdk 34
-                  versionCode 2
-                  versionName "1.1"
+                  versionCode 3
+                  versionName "1.2"
               }
               signingConfigs {
                   release {
@@ -189,6 +189,12 @@ jobs:
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
                   val p = getSharedPreferences("P", 0)
+                  // مهاجرت تنظیم قبلی صلوات در صورت وجود
+                  if (!p.contains("salawat_08") && p.contains("salawat_8")) {
+                      val oldVal = p.getBoolean("salawat_8", true)
+                      p.edit().putBoolean("salawat_08", oldVal).putBoolean("salawat_20", oldVal).apply()
+                  }
+
                   val dm = resources.displayMetrics
                   val imgSize = (dm.widthPixels * 0.44).toInt()
 
@@ -278,6 +284,7 @@ jobs:
                   homeScroll.addView(homeRoot)
                   homeView = homeScroll
 
+                  // --- نمای صفحه تنظیمات ---
                   val sv = ScrollView(this).apply { setBackgroundResource(R.drawable.bg_blurred_haram); isFillViewport = true }
                   val ml = LinearLayout(this).apply { orientation = 1; setPadding(35, 40, 35, 45) }
 
@@ -295,13 +302,45 @@ jobs:
                   topBar.addView(btnBack); topBar.addView(settingsTitle)
                   ml.addView(topBar)
 
+                  // کارت ۲: صلوات خاصه مجزا برای ۸ صبح و ۲۰ شب
                   val c2 = card("#10B981")
-                  c2.addView(TextView(this).apply { text = "🕊️ نوای ساعت امام هشتم (ع)"; textSize = 16f; setTextColor(Color.parseColor("#34D399")); typeface = Typeface.DEFAULT_BOLD })
-                  val swSalawat = sw("پخش در ساعت ۸ و ۲۰ (تک‌زنگ + صلوات)", p.getBoolean("salawat_8", true), "#34D399").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("salawat_8", c).apply() } }
-                  c2.addView(swSalawat); ml.addView(c2)
+                  c2.addView(TextView(this).apply { text = "🕊️ نوای صلوات خاصه امام رضا (ع)"; textSize = 16f; setTextColor(Color.parseColor("#34D399")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
+                  val swSalawat08 = sw("پخش در ساعت ۰۸:۰۰ صبح (تک‌زنگ + صلوات)", p.getBoolean("salawat_08", true), "#34D399").apply {
+                      setOnCheckedChangeListener { _, c -> p.edit().putBoolean("salawat_08", c).apply() }
+                  }
+                  val swSalawat20 = sw("پخش در ساعت ۲۰:۰۰ شب (تک‌زنگ + صلوات)", p.getBoolean("salawat_20", true), "#34D399").apply {
+                      setOnCheckedChangeListener { _, c -> p.edit().putBoolean("salawat_20", c).apply() }
+                  }
+                  c2.addView(swSalawat08); c2.addView(swSalawat20); ml.addView(c2)
 
+                  // کارت ۳: زمان‌بندی، ساعات سکوت دلخواه و بلندی صدا
                   val c3 = card("#0284C7")
-                  c3.addView(TextView(this).apply { text = "⏱️ زمان‌بندی و تنظیمات زنگ"; textSize = 16f; setTextColor(Color.parseColor("#38BDF8")); typeface = Typeface.DEFAULT_BOLD })
+                  c3.addView(TextView(this).apply { text = "⏱️ زمان‌بندی، سکوت و صدای پخش"; textSize = 16f; setTextColor(Color.parseColor("#38BDF8")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
+
+                  // نوار تنظیم بلندی صدا
+                  val curVol = p.getInt("app_volume", 100)
+                  val volLabel = TextView(this).apply {
+                      text = "🔊 بلندی صدای زنگ و صلوات: $curVol٪"
+                      textSize = 14f; setTextColor(Color.parseColor("#FDE047")); setPadding(0, 8, 0, 6)
+                  }
+                  val seekVol = SeekBar(this).apply {
+                      max = 90 // از 10 تا 100
+                      progress = (curVol - 10).coerceIn(0, 90)
+                      thumbTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
+                      progressTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+                      setPadding(10, 10, 10, 20)
+                      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                          override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
+                              val v = prog + 10
+                              volLabel.text = "🔊 بلندی صدای زنگ و صلوات: $v٪"
+                              p.edit().putInt("app_volume", v).apply()
+                          }
+                          override fun onStartTrackingTouch(sb: SeekBar?) {}
+                          override fun onStopTrackingTouch(sb: SeekBar?) {}
+                      })
+                  }
+                  c3.addView(volLabel); c3.addView(seekVol)
+
                   val swHour = sw("زنگ‌های سر هر ساعت فعال باشد", p.getBoolean("hour_enable", true), "#38BDF8").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("hour_enable", c).apply() } }
                   val spMode = Spinner(this).apply {
                       adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("به تعداد ساعت (پشت سر هم بدون فاصله)", "فقط یک تک‌زنگ سر ساعت"))
@@ -312,11 +351,55 @@ jobs:
                       }
                   }
                   val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
-                  val swQuiet = sw("بی‌صدا در شب (۲۳:۰۰ الی ۰۷:۰۰)", p.getBoolean("q", true), "#A78BFA").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("q", c).apply() } }
+
+                  // بخش ساعات سکوت دلخواه (پیش‌فرض ۲۳ تا ۷)
+                  val swHour = sw("زنگ‌های سر هر ساعت فعال باشد", p.getBoolean("hour_enable", true), "#38BDF8").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("hour_enable", c).apply() } }
+                  val spMode = Spinner(this).apply {
+                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("به تعداد ساعت (پشت سر هم بدون فاصله)", "فقط یک تک‌زنگ سر ساعت"))
+                      setSelection(if (p.getBoolean("single_hourly_chime", false)) 1 else 0)
+                      onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                          override fun onItemSelected(p0: AdapterView<*>?, v: View?, pos: Int, id: Long) { p.edit().putBoolean("single_hourly_chime", pos == 1).apply() }
+                          override fun onNothingSelected(p0: AdapterView<*>?) {}
+                      }
+                  }
+                  val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
+
+                  // بخش ساعات سکوت دلخواه (پیش‌فرض ۲۳ تا ۷)
+                  val swQuiet = sw("فعال‌سازی ساعات بی‌صدا (سکوت زنگ)", p.getBoolean("q", true), "#A78BFA").apply {
+                      setOnCheckedChangeListener { _, c -> p.edit().putBoolean("q", c).apply() }
+                  }
+                  val hoursArray = Array(24) { idx -> String.format("%02d:00", idx) }
+                  val quietRow = LinearLayout(this).apply {
+                      orientation = 0; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 6, 0, 14)
+                  }
+                  val spQuietStart = Spinner(this).apply {
+                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, hoursArray)
+                      setSelection(p.getInt("q_start", 23).coerceIn(0, 23))
+                      layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                      onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                          override fun onItemSelected(p0: AdapterView<*>?, v: View?, pos: Int, id: Long) { p.edit().putInt("q_start", pos).apply() }
+                          override fun onNothingSelected(p0: AdapterView<*>?) {}
+                      }
+                  }
+                  val spQuietEnd = Spinner(this).apply {
+                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, hoursArray)
+                      setSelection(p.getInt("q_end", 7).coerceIn(0, 23))
+                      layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                      onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                          override fun onItemSelected(p0: AdapterView<*>?, v: View?, pos: Int, id: Long) { p.edit().putInt("q_end", pos).apply() }
+                          override fun onNothingSelected(p0: AdapterView<*>?) {}
+                      }
+                  }
+                  quietRow.addView(TextView(this).apply { text = "از ساعت: "; setTextColor(Color.parseColor("#DDD6FE")); textSize = 13f })
+                  quietRow.addView(spQuietStart)
+                  quietRow.addView(TextView(this).apply { text = "  تا ساعت: "; setTextColor(Color.parseColor("#DDD6FE")); textSize = 13f })
+                  quietRow.addView(spQuietEnd)
+
                   val swCall = sw("قطع پخش صدا در هنگام مکالمه تلفنی", p.getBoolean("mute_in_call", true), "#FB7185").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("mute_in_call", c).apply() } }
 
-                  c3.addView(swHour); c3.addView(spMode); c3.addView(swHalf); c3.addView(swQuiet); c3.addView(swCall); ml.addView(c3)
+                  c3.addView(swHour); c3.addView(spMode); c3.addView(swHalf); c3.addView(swQuiet); c3.addView(quietRow); c3.addView(swCall); ml.addView(c3)
 
+                  // کارت ۴: مدیریت فایل‌های صوتی
                   val c4 = card("#334155")
                   c4.addView(TextView(this).apply { text = "🎵 فایل‌های صوتی و دسترسی‌ها"; textSize = 16f; setTextColor(Color.parseColor("#E2E8F0")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 10) })
                   val btnFH = Button(this).apply {
@@ -435,8 +518,12 @@ jobs:
                   try {
                       if (!muteCall(c)) {
                           val cal = Calendar.getInstance(); val h = cal.get(Calendar.HOUR_OF_DAY); val m = cal.get(Calendar.MINUTE); val p = c.getSharedPreferences("P", 0)
-                          if (m in 0..4 && (h == 8 || h == 20) && p.getBoolean("salawat_8", true)) playSalawat(c) {}
-                          else if (!(p.getBoolean("q", true) && (h >= 23 || h < 7))) {
+                          val salawat08 = p.getBoolean("salawat_08", p.getBoolean("salawat_8", true))
+                          val salawat20 = p.getBoolean("salawat_20", p.getBoolean("salawat_8", true))
+
+                          if (m in 0..4 && ((h == 8 && salawat08) || (h == 20 && salawat20))) {
+                              playSalawat(c) {}
+                          } else if (!isQuietHour(p, h)) {
                               if (m in 25..35) { if (p.getBoolean("half", true)) play(c, 1, true) {} }
                               else if (p.getBoolean("hour_enable", true)) {
                                   val c12 = h % 12
@@ -450,6 +537,18 @@ jobs:
               companion object {
                   @Volatile var isPlaying = false
                   private val activePlayers = java.util.Collections.synchronizedList(mutableListOf<MediaPlayer>())
+
+                  private fun isQuietHour(p: SharedPreferences, h: Int): Boolean {
+                      if (!p.getBoolean("q", true)) return false
+                      val start = p.getInt("q_start", 23)
+                      val end = p.getInt("q_end", 7)
+                      if (start == end) return false
+                      return if (start < end) {
+                          h in start until end
+                      } else {
+                          h >= start || h < end
+                      }
+                  }
 
                   private fun muteCall(c: Context): Boolean {
                       if (!c.getSharedPreferences("P", 0).getBoolean("mute_in_call", true)) return false
@@ -467,24 +566,27 @@ jobs:
                       }
                   }
 
-                  private fun createPreparedPlayer(c: Context, uriStr: String?, resId: Int): MediaPlayer? {
+                  private fun createPreparedPlayer(c: Context, uriStr: String?, resId: Int, vol: Float): MediaPlayer? {
                       return try {
-                          if (uriStr != null) MediaPlayer.create(c, Uri.parse(uriStr)) else MediaPlayer.create(c, resId)
+                          val p = if (uriStr != null) MediaPlayer.create(c, Uri.parse(uriStr)) else MediaPlayer.create(c, resId)
+                          p?.setVolume(vol, vol)
+                          p
                       } catch (_: Exception) { null }
                   }
 
-                  // زنجیره‌سازی سخت‌افزاری با setNextMediaPlayer برای حذف حتی ۱ میلی‌ثانیه مکث بین ضربات
                   private fun playZeroGapChain(c: Context, items: List<Pair<String?, Int>>) {
                       if (items.isEmpty() || !isPlaying || muteCall(c)) return
+                      val p = c.getSharedPreferences("P", 0)
+                      val vol = (p.getInt("app_volume", 100).coerceIn(10, 100)) / 100f
                       val latch = CountDownLatch(1)
                       val players = mutableListOf<MediaPlayer>()
 
                       for ((u, res) in items) {
                           if (!isPlaying || muteCall(c)) break
-                          val p = createPreparedPlayer(c, u, res)
-                          if (p != null) {
-                              players.add(p)
-                              activePlayers.add(p)
+                          val pl = createPreparedPlayer(c, u, res, vol)
+                          if (pl != null) {
+                              players.add(pl)
+                              activePlayers.add(pl)
                           }
                       }
 
@@ -498,8 +600,8 @@ jobs:
 
                       val lastPlayer = players.last()
                       lastPlayer.setOnCompletionListener { latch.countDown() }
-                      for (p in players) {
-                          p.setOnErrorListener { _, _, _ -> latch.countDown(); true }
+                      for (pl in players) {
+                          pl.setOnErrorListener { _, _, _ -> latch.countDown(); true }
                       }
 
                       try {
@@ -514,9 +616,9 @@ jobs:
                       } catch (_: Exception) {}
                       finally {
                           synchronized(activePlayers) {
-                              for (p in players) {
-                                  try { if (p.isPlaying) p.stop(); p.reset(); p.release() } catch (_: Exception) {}
-                                  activePlayers.remove(p)
+                              for (pl in players) {
+                                  try { if (pl.isPlaying) pl.stop(); pl.reset(); pl.release() } catch (_: Exception) {}
+                                  activePlayers.remove(pl)
                               }
                           }
                       }
@@ -586,7 +688,7 @@ jobs:
       - name: Upload Clean Release
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v1.1-ZeroGapRelease
+          name: HaramClock-v1.2-Release
           path: |
             app/build/outputs/apk/release/*.apk
             app/haram-release-key.jks
