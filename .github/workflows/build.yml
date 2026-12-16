@@ -189,7 +189,6 @@ jobs:
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
                   val p = getSharedPreferences("P", 0)
-                  // مهاجرت تنظیم قبلی صلوات در صورت وجود
                   if (!p.contains("salawat_08") && p.contains("salawat_8")) {
                       val oldVal = p.getBoolean("salawat_8", true)
                       p.edit().putBoolean("salawat_08", oldVal).putBoolean("salawat_20", oldVal).apply()
@@ -317,14 +316,13 @@ jobs:
                   val c3 = card("#0284C7")
                   c3.addView(TextView(this).apply { text = "⏱️ زمان‌بندی، سکوت و صدای پخش"; textSize = 16f; setTextColor(Color.parseColor("#38BDF8")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
 
-                  // نوار تنظیم بلندی صدا
                   val curVol = p.getInt("app_volume", 100)
                   val volLabel = TextView(this).apply {
                       text = "🔊 بلندی صدای زنگ و صلوات: $curVol٪"
                       textSize = 14f; setTextColor(Color.parseColor("#FDE047")); setPadding(0, 8, 0, 6)
                   }
                   val seekVol = SeekBar(this).apply {
-                      max = 90 // از 10 تا 100
+                      max = 90
                       progress = (curVol - 10).coerceIn(0, 90)
                       thumbTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
                       progressTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
@@ -352,19 +350,6 @@ jobs:
                   }
                   val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
 
-                  // بخش ساعات سکوت دلخواه (پیش‌فرض ۲۳ تا ۷)
-                  val swHour = sw("زنگ‌های سر هر ساعت فعال باشد", p.getBoolean("hour_enable", true), "#38BDF8").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("hour_enable", c).apply() } }
-                  val spMode = Spinner(this).apply {
-                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("به تعداد ساعت (پشت سر هم بدون فاصله)", "فقط یک تک‌زنگ سر ساعت"))
-                      setSelection(if (p.getBoolean("single_hourly_chime", false)) 1 else 0)
-                      onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                          override fun onItemSelected(p0: AdapterView<*>?, v: View?, pos: Int, id: Long) { p.edit().putBoolean("single_hourly_chime", pos == 1).apply() }
-                          override fun onNothingSelected(p0: AdapterView<*>?) {}
-                      }
-                  }
-                  val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
-
-                  // بخش ساعات سکوت دلخواه (پیش‌فرض ۲۳ تا ۷)
                   val swQuiet = sw("فعال‌سازی ساعات بی‌صدا (سکوت زنگ)", p.getBoolean("q", true), "#A78BFA").apply {
                       setOnCheckedChangeListener { _, c -> p.edit().putBoolean("q", c).apply() }
                   }
@@ -581,9 +566,9 @@ jobs:
                       val latch = CountDownLatch(1)
                       val players = mutableListOf<MediaPlayer>()
 
-                      for ((u, res) in items) {
+                      for (item in items) {
                           if (!isPlaying || muteCall(c)) break
-                          val pl = createPreparedPlayer(c, u, res, vol)
+                          val pl = createPreparedPlayer(c, item.first, item.second, vol)
                           if (pl != null) {
                               players.add(pl)
                               activePlayers.add(pl)
