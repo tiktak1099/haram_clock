@@ -86,8 +86,8 @@ jobs:
                   applicationId "ir.tiktak.haramclock"
                   minSdk 23
                   targetSdk 34
-                  versionCode 3
-                  versionName "1.2"
+                  versionCode 4
+                  versionName "1.3"
               }
               signingConfigs {
                   release {
@@ -170,6 +170,35 @@ jobs:
               private var btnTestRef: Button? = null
               private var btnStopAllRef: Button? = null
               private var btnStopHomeRef: Button? = null
+              private var previewPlayer: MediaPlayer? = null
+
+              private fun stopPreview() {
+                  try {
+                      previewPlayer?.let {
+                          if (it.isPlaying) it.stop()
+                          it.reset()
+                          it.release()
+                      }
+                  } catch (_: Exception) {}
+                  previewPlayer = null
+              }
+
+              private fun startPreview(p: SharedPreferences, volPercent: Int) {
+                  HourlyReceiver.stop()
+                  resetBtns()
+                  stopPreview()
+                  try {
+                      val u = p.getString("uri_hour", null)
+                      val mp = if (u != null) MediaPlayer.create(this, Uri.parse(u)) else MediaPlayer.create(this, R.raw.saat)
+                      if (mp != null) {
+                          val f = (volPercent.coerceIn(10, 100)) / 100f
+                          mp.setVolume(f, f)
+                          mp.isLooping = true
+                          mp.start()
+                          previewPlayer = mp
+                      }
+                  } catch (_: Exception) {}
+              }
 
               private fun card(c: String): LinearLayout = LinearLayout(this).apply {
                   orientation = 1; setPadding(35, 30, 35, 30)
@@ -312,13 +341,13 @@ jobs:
                   }
                   c2.addView(swSalawat08); c2.addView(swSalawat20); ml.addView(c2)
 
-                  // کارت ۳: زمان‌بندی، ساعات سکوت دلخواه و بلندی صدا
+                  // کارت ۳: زمان‌بندی، ساعات سکوت دلخواه و بلندی صدا با پخش زنده
                   val c3 = card("#0284C7")
                   c3.addView(TextView(this).apply { text = "⏱️ زمان‌بندی، سکوت و صدای پخش"; textSize = 16f; setTextColor(Color.parseColor("#38BDF8")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
 
                   val curVol = p.getInt("app_volume", 100)
                   val volLabel = TextView(this).apply {
-                      text = "🔊 بلندی صدای زنگ و صلوات: $curVol٪"
+                      text = "🔊 بلندی صدای زنگ و صلوات: $curVol٪ (بکشید تا بشنوید)"
                       textSize = 14f; setTextColor(Color.parseColor("#FDE047")); setPadding(0, 8, 0, 6)
                   }
                   val seekVol = SeekBar(this).apply {
@@ -326,15 +355,24 @@ jobs:
                       progress = (curVol - 10).coerceIn(0, 90)
                       thumbTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
                       progressTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-                      setPadding(10, 10, 10, 20)
+                      setPadding(10, 12, 10, 22)
                       setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                           override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
                               val v = prog + 10
                               volLabel.text = "🔊 بلندی صدای زنگ و صلوات: $v٪"
                               p.edit().putInt("app_volume", v).apply()
+                              val f = v / 100f
+                              try { previewPlayer?.setVolume(f, f) } catch (_: Exception) {}
                           }
-                          override fun onStartTrackingTouch(sb: SeekBar?) {}
-                          override fun onStopTrackingTouch(sb: SeekBar?) {}
+                          override fun onStartTrackingTouch(sb: SeekBar?) {
+                              val v = (sb?.progress ?: 90) + 10
+                              startPreview(p, v)
+                          }
+                          override fun onStopTrackingTouch(sb: SeekBar?) {
+                              stopPreview()
+                              val v = (sb?.progress ?: 90) + 10
+                              volLabel.text = "🔊 بلندی صدای زنگ و صلوات: $v٪ (بکشید تا بشنوید)"
+                          }
                       })
                   }
                   c3.addView(volLabel); c3.addView(seekVol)
@@ -425,7 +463,7 @@ jobs:
                       btnStopAllRef = this; text = "⛔ توقف کامل پخش صدا"; setTextColor(Color.WHITE); visibility = View.GONE
                       background = GradientDrawable().apply { setColor(Color.parseColor("#B91C1C")); cornerRadius = 24f }
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 14) }
-                      setOnClickListener { HourlyReceiver.stop(); resetBtns() }
+                      setOnClickListener { stopPreview(); HourlyReceiver.stop(); resetBtns() }
                   }
                   ml.addView(btnStop)
 
@@ -434,6 +472,7 @@ jobs:
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 22f; setStroke(2, Color.parseColor("#64748B")) }
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 12) }
                       setOnClickListener {
+                          stopPreview()
                           if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() }
                           else {
                               val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) % 12
@@ -447,12 +486,12 @@ jobs:
                       text = "تست تک‌زنگ نیم‌ساعت"; setTextColor(Color.parseColor("#FDE047"))
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 22f; setStroke(2, Color.parseColor("#CA8A04")) }
                       layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 12) }
-                      setOnClickListener { if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() } else { btnStopAllRef?.visibility = View.VISIBLE; HourlyReceiver.play(this@MainActivity, 1, true) { runOnUiThread { resetBtns() } } } }
+                      setOnClickListener { stopPreview(); if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() } else { btnStopAllRef?.visibility = View.VISIBLE; HourlyReceiver.play(this@MainActivity, 1, true) { runOnUiThread { resetBtns() } } } }
                   }
                   val btnTS = Button(this).apply {
                       text = "تست نوای ساعت ۸ و ۲۰ (تک‌زنگ + صلوات)"; setTextColor(Color.parseColor("#34D399"))
                       background = GradientDrawable().apply { setColor(Color.parseColor("#064E3B")); cornerRadius = 22f; setStroke(2, Color.parseColor("#059669")) }
-                      setOnClickListener { if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() } else { btnStopAllRef?.visibility = View.VISIBLE; HourlyReceiver.playSalawat(this@MainActivity) { runOnUiThread { resetBtns() } } } }
+                      setOnClickListener { stopPreview(); if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() } else { btnStopAllRef?.visibility = View.VISIBLE; HourlyReceiver.playSalawat(this@MainActivity) { runOnUiThread { resetBtns() } } } }
                   }
                   ml.addView(btnT); ml.addView(btnTH); ml.addView(btnTS)
                   sv.addView(ml)
@@ -472,7 +511,7 @@ jobs:
               }
 
               private fun showSettings() { inSettings = true; setContentView(settingsView) }
-              private fun showHome() { inSettings = false; setContentView(homeView) }
+              private fun showHome() { stopPreview(); inSettings = false; setContentView(homeView) }
               override fun onBackPressed() { if (inSettings) showHome() else super.onBackPressed() }
 
               private fun resetBtns() {
@@ -482,7 +521,7 @@ jobs:
                   btnStopHomeRef?.visibility = View.GONE
               }
 
-              override fun onPause() { super.onPause(); HourlyReceiver.stop(); resetBtns() }
+              override fun onPause() { super.onPause(); stopPreview(); HourlyReceiver.stop(); resetBtns() }
 
               override fun onActivityResult(req: Int, res: Int, d: Intent?) {
                   super.onActivityResult(req, res, d)
@@ -673,7 +712,7 @@ jobs:
       - name: Upload Clean Release
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v1.2-Release
+          name: HaramClock-v1.3-Release
           path: |
             app/build/outputs/apk/release/*.apk
             app/haram-release-key.jks
