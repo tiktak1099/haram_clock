@@ -86,8 +86,8 @@ jobs:
                   applicationId "ir.tiktak.haramclock"
                   minSdk 23
                   targetSdk 34
-                  versionCode 4
-                  versionName "1.3"
+                  versionCode 5
+                  versionName "1.4"
               }
               signingConfigs {
                   release {
@@ -189,11 +189,9 @@ jobs:
                   stopPreview()
                   try {
                       val u = p.getString("uri_hour", null)
-                      val mp = if (u != null) MediaPlayer.create(this, Uri.parse(u)) else MediaPlayer.create(this, R.raw.saat)
+                      val mp = HourlyReceiver.createAppVolumePlayer(this, u, R.raw.saat, volPercent)
                       if (mp != null) {
-                          val f = (volPercent.coerceIn(10, 100)) / 100f
-                          mp.setVolume(f, f)
-                          mp.isLooping = true
+                          mp.setOnCompletionListener { stopPreview() }
                           mp.start()
                           previewPlayer = mp
                       }
@@ -341,14 +339,14 @@ jobs:
                   }
                   c2.addView(swSalawat08); c2.addView(swSalawat20); ml.addView(c2)
 
-                  // کارت ۳: زمان‌بندی، ساعات سکوت دلخواه و بلندی صدا با پخش زنده
+                  // کارت ۳: زمان‌بندی، ساعات سکوت دلخواه و بلندی صدای مستقل
                   val c3 = card("#0284C7")
-                  c3.addView(TextView(this).apply { text = "⏱️ زمان‌بندی، سکوت و صدای پخش"; textSize = 16f; setTextColor(Color.parseColor("#38BDF8")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
+                  c3.addView(TextView(this).apply { text = "⏱️ زمان‌بندی، سکوت و صدای اختصاصی برنامه"; textSize = 16f; setTextColor(Color.parseColor("#38BDF8")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
 
-                  val curVol = p.getInt("app_volume", 100)
+                  val curVol = p.getInt("app_volume", 80)
                   val volLabel = TextView(this).apply {
-                      text = "🔊 بلندی صدای زنگ و صلوات: $curVol٪ (بکشید تا بشنوید)"
-                      textSize = 14f; setTextColor(Color.parseColor("#FDE047")); setPadding(0, 8, 0, 6)
+                      text = "🔊 صدای اختصاصی برنامه: $curVol٪ (مستقل از هشدار گوشی)"
+                      textSize = 13f; setTextColor(Color.parseColor("#FDE047")); setPadding(0, 8, 0, 6)
                   }
                   val seekVol = SeekBar(this).apply {
                       max = 90
@@ -359,19 +357,17 @@ jobs:
                       setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                           override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
                               val v = prog + 10
-                              volLabel.text = "🔊 بلندی صدای زنگ و صلوات: $v٪"
+                              volLabel.text = "🔊 صدای اختصاصی برنامه: $v٪ (مستقل از هشدار گوشی)"
                               p.edit().putInt("app_volume", v).apply()
                               val f = v / 100f
                               try { previewPlayer?.setVolume(f, f) } catch (_: Exception) {}
                           }
                           override fun onStartTrackingTouch(sb: SeekBar?) {
-                              val v = (sb?.progress ?: 90) + 10
+                              val v = (sb?.progress ?: 70) + 10
                               startPreview(p, v)
                           }
                           override fun onStopTrackingTouch(sb: SeekBar?) {
                               stopPreview()
-                              val v = (sb?.progress ?: 90) + 10
-                              volLabel.text = "🔊 بلندی صدای زنگ و صلوات: $v٪ (بکشید تا بشنوید)"
                           }
                       })
                   }
@@ -567,11 +563,7 @@ jobs:
                       val start = p.getInt("q_start", 23)
                       val end = p.getInt("q_end", 7)
                       if (start == end) return false
-                      return if (start < end) {
-                          h in start until end
-                      } else {
-                          h >= start || h < end
-                      }
+                      return if (start < end) h in start until end else h >= start || h < end
                   }
 
                   private fun muteCall(c: Context): Boolean {
@@ -590,24 +582,45 @@ jobs:
                       }
                   }
 
-                  private fun createPreparedPlayer(c: Context, uriStr: String?, resId: Int, vol: Float): MediaPlayer? {
+                  // ساخت پلیر با کانال صوتی مستقل USAGE_MEDIA و بلندی صدای مطلق برنامه بدون دست زدن به تنظیمات هشدار گوشی
+                  fun createAppVolumePlayer(c: Context, uriStr: String?, resId: Int, volPercent: Int): MediaPlayer? {
                       return try {
-                          val p = if (uriStr != null) MediaPlayer.create(c, Uri.parse(uriStr)) else MediaPlayer.create(c, resId)
-                          p?.setVolume(vol, vol)
-                          p
+                          val mp = MediaPlayer()
+                          if (Build.VERSION.SDK_INT >= 21) {
+                              mp.setAudioAttributes(
+                                  AudioAttributes.Builder()
+                                      .setUsage(AudioAttributes.USAGE_MEDIA)
+                                      .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                      .build()
+                              )
+                          } else {
+                              @Suppress("DEPRECATION")
+                              mp.setAudioStreamType(AudioManager.STREAM_MUSIC)
+                          }
+                          if (uriStr != null) {
+                              mp.setDataSource(c, Uri.parse(uriStr))
+                          } else {
+                              val afd = c.resources.openRawResourceFd(resId)
+                              mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                              afd.close()
+                          }
+                          mp.prepare()
+                          val vol = (volPercent.coerceIn(10, 100)) / 100f
+                          mp.setVolume(vol, vol)
+                          mp
                       } catch (_: Exception) { null }
                   }
 
                   private fun playZeroGapChain(c: Context, items: List<Pair<String?, Int>>) {
                       if (items.isEmpty() || !isPlaying || muteCall(c)) return
                       val p = c.getSharedPreferences("P", 0)
-                      val vol = (p.getInt("app_volume", 100).coerceIn(10, 100)) / 100f
+                      val volPercent = p.getInt("app_volume", 80)
                       val latch = CountDownLatch(1)
                       val players = mutableListOf<MediaPlayer>()
 
                       for (item in items) {
                           if (!isPlaying || muteCall(c)) break
-                          val pl = createPreparedPlayer(c, item.first, item.second, vol)
+                          val pl = createAppVolumePlayer(c, item.first, item.second, volPercent)
                           if (pl != null) {
                               players.add(pl)
                               activePlayers.add(pl)
@@ -617,9 +630,7 @@ jobs:
                       if (players.isEmpty()) return
 
                       for (idx in 0 until players.size - 1) {
-                          try {
-                              players[idx].setNextMediaPlayer(players[idx + 1])
-                          } catch (_: Exception) {}
+                          try { players[idx].setNextMediaPlayer(players[idx + 1]) } catch (_: Exception) {}
                       }
 
                       val lastPlayer = players.last()
@@ -672,27 +683,46 @@ jobs:
                       }
                   }
 
+                  // استفاده از setAlarmClock برای بیدار شدن دقیق رأس ثانیه 00 بدون حتی ۱ دقیقه تأخیر در گوشی‌های دارای Doze Mode
                   fun sch(c: Context) {
                       val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                      val pi = PendingIntent.getBroadcast(c, 101, Intent(c, HourlyReceiver::class.java).apply { flags = Intent.FLAG_RECEIVER_FOREGROUND }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                      val pi = PendingIntent.getBroadcast(
+                          c, 101,
+                          Intent(c, HourlyReceiver::class.java).apply { flags = Intent.FLAG_RECEIVER_FOREGROUND },
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                      )
                       val now = Calendar.getInstance()
                       val next = Calendar.getInstance().apply {
-                          set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                          if (now.get(Calendar.MINUTE) < 30) set(Calendar.MINUTE, 30)
-                          else { add(Calendar.HOUR_OF_DAY, 1); set(Calendar.MINUTE, 0) }
-                      }
-                      if (Build.VERSION.SDK_INT >= 23) {
-                          if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
-                              am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
+                          set(Calendar.SECOND, 0)
+                          set(Calendar.MILLISECOND, 0)
+                          if (now.get(Calendar.MINUTE) < 30) {
+                              set(Calendar.MINUTE, 30)
                           } else {
-                              am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
+                              add(Calendar.HOUR_OF_DAY, 1)
+                              set(Calendar.MINUTE, 0)
                           }
+                      }
+                      if (Build.VERSION.SDK_INT >= 21) {
+                          val showIntent = PendingIntent.getActivity(
+                              c, 102,
+                              Intent(c, MainActivity::class.java),
+                              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                          )
+                          am.setAlarmClock(AlarmManager.AlarmClockInfo(next.timeInMillis, showIntent), pi)
                       } else {
                           am.setExact(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
                       }
                   }
 
-                  fun can(c: Context) { (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(PendingIntent.getBroadcast(c, 101, Intent(c, HourlyReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)) }
+                  fun can(c: Context) {
+                      (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(
+                          PendingIntent.getBroadcast(
+                              c, 101,
+                              Intent(c, HourlyReceiver::class.java),
+                              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                          )
+                      )
+                  }
               }
           }
 
@@ -712,7 +742,7 @@ jobs:
       - name: Upload Clean Release
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v1.3-Release
+          name: HaramClock-v1.4-Release
           path: |
             app/build/outputs/apk/release/*.apk
             app/haram-release-key.jks
