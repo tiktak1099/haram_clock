@@ -86,8 +86,8 @@ jobs:
                   applicationId "ir.tiktak.haramclock"
                   minSdk 23
                   targetSdk 34
-                  versionCode 5
-                  versionName "1.4"
+                  versionCode 6
+                  versionName "1.5"
               }
               signingConfigs {
                   release {
@@ -204,13 +204,117 @@ jobs:
                   layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 26) }
               }
 
-              private fun sw(t: String, init: Boolean, hex: String): Switch {
+              // سازنده بخش کرکره‌ای (Accordion) با عنوان، فلش باز/بسته و محتوای داخلی
+              private fun accordionCard(title: String, borderHex: String, initiallyOpen: Boolean = false): Pair<LinearLayout, LinearLayout> {
+                  val container = LinearLayout(this).apply {
+                      orientation = 1
+                      background = GradientDrawable().apply {
+                          setColor(Color.parseColor("#850A192F"))
+                          cornerRadius = 28f
+                          setStroke(2, Color.parseColor(borderHex))
+                      }
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 20) }
+                  }
+
+                  val arrowView = TextView(this).apply {
+                      text = if (initiallyOpen) "▲" else "▼"
+                      textSize = 14f
+                      setTextColor(Color.parseColor(borderHex))
+                      setPadding(16, 0, 8, 0)
+                  }
+
+                  val titleView = TextView(this).apply {
+                      text = title
+                      textSize = 15f
+                      setTextColor(Color.parseColor(borderHex))
+                      typeface = Typeface.DEFAULT_BOLD
+                      layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                  }
+
+                  val header = LinearLayout(this).apply {
+                      orientation = 0
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(32, 28, 32, 28)
+                      addView(arrowView)
+                      addView(titleView)
+                  }
+
+                  val content = LinearLayout(this).apply {
+                      orientation = 1
+                      setPadding(32, 6, 32, 28)
+                      visibility = if (initiallyOpen) View.VISIBLE else View.GONE
+                  }
+
+                  header.setOnClickListener {
+                      val open = content.visibility == View.VISIBLE
+                      content.visibility = if (open) View.GONE else View.VISIBLE
+                      arrowView.text = if (open) "▼" else "▲"
+                  }
+
+                  container.addView(header)
+                  container.addView(content)
+                  return Pair(container, content)
+              }
+
+              // سازنده ردیف کلید با نمایش وضعیت رنگی «فعال / غیرفعال» و اعلان لحظه‌ای
+              private fun labeledSwitch(
+                  title: String,
+                  init: Boolean,
+                  hex: String,
+                  onChange: (Boolean) -> Unit
+              ): LinearLayout {
                   val ac = Color.parseColor(hex)
-                  return Switch(this).apply {
-                      text = t; textSize = 15f; setTextColor(Color.WHITE); isChecked = init; setPadding(0, 14, 0, 14)
+                  val row = LinearLayout(this).apply {
+                      orientation = 0
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(0, 14, 0, 14)
+                  }
+
+                  val statusBadge = TextView(this).apply {
+                      text = if (init) "فعال" else "غیرفعال"
+                      textSize = 11f
+                      setTextColor(if (init) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
+                      typeface = Typeface.DEFAULT_BOLD
+                      setPadding(14, 6, 14, 6)
+                      background = GradientDrawable().apply {
+                          setColor(if (init) Color.parseColor("#2010B981") else Color.parseColor("#2064748B"))
+                          cornerRadius = 14f
+                      }
+                  }
+
+                  val swView = Switch(this).apply {
+                      isChecked = init
                       thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(ac, Color.parseColor("#94A3B8")))
                       trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.argb(120, Color.red(ac), Color.green(ac), Color.blue(ac)), Color.parseColor("#334155")))
+                      setPadding(8, 0, 8, 0)
+                      setOnCheckedChangeListener { _, checked ->
+                          statusBadge.text = if (checked) "فعال" else "غیرفعال"
+                          statusBadge.setTextColor(if (checked) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
+                          (statusBadge.background as? GradientDrawable)?.setColor(
+                              if (checked) Color.parseColor("#2010B981") else Color.parseColor("#2064748B")
+                          )
+                          onChange(checked)
+                          Toast.makeText(
+                              this@MainActivity,
+                              if (checked) "فعال شد" else "غیرفعال شد",
+                              Toast.LENGTH_SHORT
+                          ).show()
+                      }
                   }
+
+                  val titleView = TextView(this).apply {
+                      text = title
+                      textSize = 14f
+                      setTextColor(Color.WHITE)
+                      layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                      gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                      setPadding(8, 0, 0, 0)
+                  }
+
+                  row.addView(swView)
+                  row.addView(statusBadge)
+                  row.addView(titleView)
+                  return row
               }
 
               override fun onCreate(b: Bundle?) {
@@ -281,10 +385,12 @@ jobs:
                               HourlyReceiver.sch(this@MainActivity)
                               text = "خاموش کردن برنامه"; (background as GradientDrawable).setColor(Color.parseColor("#DC2626"))
                               st.text = "● وضعیت سامانه: فعال"; st.setTextColor(Color.parseColor("#34D399"))
+                              Toast.makeText(this@MainActivity, "سامانه فعال شد", Toast.LENGTH_SHORT).show()
                           } else {
                               HourlyReceiver.can(this@MainActivity)
                               text = "روشن کردن برنامه"; (background as GradientDrawable).setColor(Color.parseColor("#0284C7"))
                               st.text = "○ وضعیت سامانه: غیرفعال"; st.setTextColor(Color.parseColor("#94A3B8"))
+                              Toast.makeText(this@MainActivity, "سامانه غیرفعال شد", Toast.LENGTH_SHORT).show()
                           }
                       }
                   }
@@ -310,7 +416,7 @@ jobs:
                   homeScroll.addView(homeRoot)
                   homeView = homeScroll
 
-                  // --- نمای صفحه تنظیمات ---
+                  // --- نمای صفحه تنظیمات (منوی کرکره‌ای) ---
                   val sv = ScrollView(this).apply { setBackgroundResource(R.drawable.bg_blurred_haram); isFillViewport = true }
                   val ml = LinearLayout(this).apply { orientation = 1; setPadding(35, 40, 35, 45) }
 
@@ -328,21 +434,18 @@ jobs:
                   topBar.addView(btnBack); topBar.addView(settingsTitle)
                   ml.addView(topBar)
 
-                  // کارت ۲: صلوات خاصه مجزا برای ۸ صبح و ۲۰ شب
-                  val c2 = card("#10B981")
-                  c2.addView(TextView(this).apply { text = "🕊️ نوای صلوات خاصه امام رضا (ع)"; textSize = 16f; setTextColor(Color.parseColor("#34D399")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
-                  val swSalawat08 = sw("پخش در ساعت ۰۸:۰۰ صبح (تک‌زنگ + صلوات)", p.getBoolean("salawat_08", true), "#34D399").apply {
-                      setOnCheckedChangeListener { _, c -> p.edit().putBoolean("salawat_08", c).apply() }
-                  }
-                  val swSalawat20 = sw("پخش در ساعت ۲۰:۰۰ شب (تک‌زنگ + صلوات)", p.getBoolean("salawat_20", true), "#34D399").apply {
-                      setOnCheckedChangeListener { _, c -> p.edit().putBoolean("salawat_20", c).apply() }
-                  }
-                  c2.addView(swSalawat08); c2.addView(swSalawat20); ml.addView(c2)
+                  // بخش کرکره‌ای ۱: صلوات خاصه
+                  val (accSalawat, bodySalawat) = accordionCard("🕊️ نوای صلوات خاصه امام رضا (ع)", "#10B981", false)
+                  bodySalawat.addView(labeledSwitch("پخش ساعت ۰۸:۰۰ صبح (تک‌زنگ + صلوات)", p.getBoolean("salawat_08", true), "#34D399") {
+                      p.edit().putBoolean("salawat_08", it).apply()
+                  })
+                  bodySalawat.addView(labeledSwitch("پخش ساعت ۲۰:۰۰ شب (تک‌زنگ + صلوات)", p.getBoolean("salawat_20", true), "#34D399") {
+                      p.edit().putBoolean("salawat_20", it).apply()
+                  })
+                  ml.addView(accSalawat)
 
-                  // کارت ۳: زمان‌بندی، ساعات سکوت دلخواه و بلندی صدای مستقل
-                  val c3 = card("#0284C7")
-                  c3.addView(TextView(this).apply { text = "⏱️ زمان‌بندی، سکوت و صدای اختصاصی برنامه"; textSize = 16f; setTextColor(Color.parseColor("#38BDF8")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 8) })
-
+                  // بخش کرکره‌ای ۲: زمان‌بندی، سکوت و صدای اختصاصی
+                  val (accTiming, bodyTiming) = accordionCard("⏱️ زمان‌بندی، سکوت و صدای اختصاصی", "#0284C7", false)
                   val curVol = p.getInt("app_volume", 80)
                   val volLabel = TextView(this).apply {
                       text = "🔊 صدای اختصاصی برنامه: $curVol٪ (مستقل از هشدار گوشی)"
@@ -371,22 +474,28 @@ jobs:
                           }
                       })
                   }
-                  c3.addView(volLabel); c3.addView(seekVol)
+                  bodyTiming.addView(volLabel); bodyTiming.addView(seekVol)
 
-                  val swHour = sw("زنگ‌های سر هر ساعت فعال باشد", p.getBoolean("hour_enable", true), "#38BDF8").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("hour_enable", c).apply() } }
+                  bodyTiming.addView(labeledSwitch("زنگ‌های سر هر ساعت", p.getBoolean("hour_enable", true), "#38BDF8") {
+                      p.edit().putBoolean("hour_enable", it).apply()
+                  })
                   val spMode = Spinner(this).apply {
-                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("به تعداد ساعت (پشت سر هم بدون فاصله)", "فقط یک تک‌زنگ سر ساعت"))
+                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("به تعداد ساعت (پیوسته و بدون مکث)", "فقط یک تک‌زنگ سر ساعت"))
                       setSelection(if (p.getBoolean("single_hourly_chime", false)) 1 else 0)
                       onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                           override fun onItemSelected(p0: AdapterView<*>?, v: View?, pos: Int, id: Long) { p.edit().putBoolean("single_hourly_chime", pos == 1).apply() }
                           override fun onNothingSelected(p0: AdapterView<*>?) {}
                       }
                   }
-                  val swHalf = sw("تک‌زنگ در دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("half", c).apply() } }
+                  bodyTiming.addView(spMode)
 
-                  val swQuiet = sw("فعال‌سازی ساعات بی‌صدا (سکوت زنگ)", p.getBoolean("q", true), "#A78BFA").apply {
-                      setOnCheckedChangeListener { _, c -> p.edit().putBoolean("q", c).apply() }
-                  }
+                  bodyTiming.addView(labeledSwitch("تک‌زنگ دقیقه ۳۰ (نیم‌ساعت)", p.getBoolean("half", true), "#FDE047") {
+                      p.edit().putBoolean("half", it).apply()
+                  })
+                  bodyTiming.addView(labeledSwitch("ساعات بی‌صدا (سکوت زنگ)", p.getBoolean("q", true), "#A78BFA") {
+                      p.edit().putBoolean("q", it).apply()
+                  })
+
                   val hoursArray = Array(24) { idx -> String.format("%02d:00", idx) }
                   val quietRow = LinearLayout(this).apply {
                       orientation = 0; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 6, 0, 14)
@@ -413,14 +522,15 @@ jobs:
                   quietRow.addView(spQuietStart)
                   quietRow.addView(TextView(this).apply { text = "  تا ساعت: "; setTextColor(Color.parseColor("#DDD6FE")); textSize = 13f })
                   quietRow.addView(spQuietEnd)
+                  bodyTiming.addView(quietRow)
 
-                  val swCall = sw("قطع پخش صدا در هنگام مکالمه تلفنی", p.getBoolean("mute_in_call", true), "#FB7185").apply { setOnCheckedChangeListener { _, c -> p.edit().putBoolean("mute_in_call", c).apply() } }
+                  bodyTiming.addView(labeledSwitch("قطع پخش صدا در هنگام مکالمه", p.getBoolean("mute_in_call", true), "#FB7185") {
+                      p.edit().putBoolean("mute_in_call", it).apply()
+                  })
+                  ml.addView(accTiming)
 
-                  c3.addView(swHour); c3.addView(spMode); c3.addView(swHalf); c3.addView(swQuiet); c3.addView(quietRow); c3.addView(swCall); ml.addView(c3)
-
-                  // کارت ۴: مدیریت فایل‌های صوتی
-                  val c4 = card("#334155")
-                  c4.addView(TextView(this).apply { text = "🎵 فایل‌های صوتی و دسترسی‌ها"; textSize = 16f; setTextColor(Color.parseColor("#E2E8F0")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, 10) })
+                  // بخش کرکره‌ای ۳: فایل‌های صوتی و دسترسی‌ها
+                  val (accAudio, bodyAudio) = accordionCard("🎵 فایل‌های صوتی و دسترسی‌ها", "#94A3B8", false)
                   val btnFH = Button(this).apply {
                       val has = p.getString("uri_hour", null) != null
                       text = if (has) "صدای سر ساعت: فایل شخصی (بازگشت به saat1)" else "صدای سر ساعت: فایل saat1 داخلی"
@@ -453,16 +563,11 @@ jobs:
                           try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
                       }
                   }
-                  c4.addView(btnFH); c4.addView(btnFHalf); c4.addView(btnFS); c4.addView(btnBattery); ml.addView(c4)
+                  bodyAudio.addView(btnFH); bodyAudio.addView(btnFHalf); bodyAudio.addView(btnFS); bodyAudio.addView(btnBattery)
+                  ml.addView(accAudio)
 
-                  val btnStop = Button(this).apply {
-                      btnStopAllRef = this; text = "⛔ توقف کامل پخش صدا"; setTextColor(Color.WHITE); visibility = View.GONE
-                      background = GradientDrawable().apply { setColor(Color.parseColor("#B91C1C")); cornerRadius = 24f }
-                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 14) }
-                      setOnClickListener { stopPreview(); HourlyReceiver.stop(); resetBtns() }
-                  }
-                  ml.addView(btnStop)
-
+                  // بخش کرکره‌ای ۴: تست صداها
+                  val (accTest, bodyTest) = accordionCard("🔔 تست صدای زنگ‌ها", "#F59E0B", false)
                   val btnT = Button(this).apply {
                       btnTestRef = this; text = "تست صدای ساعت جاری"; setTextColor(Color.WHITE)
                       background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 22f; setStroke(2, Color.parseColor("#64748B")) }
@@ -489,7 +594,17 @@ jobs:
                       background = GradientDrawable().apply { setColor(Color.parseColor("#064E3B")); cornerRadius = 22f; setStroke(2, Color.parseColor("#059669")) }
                       setOnClickListener { stopPreview(); if (HourlyReceiver.isPlaying) { HourlyReceiver.stop(); resetBtns() } else { btnStopAllRef?.visibility = View.VISIBLE; HourlyReceiver.playSalawat(this@MainActivity) { runOnUiThread { resetBtns() } } } }
                   }
-                  ml.addView(btnT); ml.addView(btnTH); ml.addView(btnTS)
+                  bodyTest.addView(btnT); bodyTest.addView(btnTH); bodyTest.addView(btnTS)
+                  ml.addView(accTest)
+
+                  val btnStop = Button(this).apply {
+                      btnStopAllRef = this; text = "⛔ توقف کامل پخش صدا"; setTextColor(Color.WHITE); visibility = View.GONE
+                      background = GradientDrawable().apply { setColor(Color.parseColor("#B91C1C")); cornerRadius = 24f }
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 6, 0, 14) }
+                      setOnClickListener { stopPreview(); HourlyReceiver.stop(); resetBtns() }
+                  }
+                  ml.addView(btnStop)
+
                   sv.addView(ml)
                   settingsView = sv
 
@@ -582,7 +697,6 @@ jobs:
                       }
                   }
 
-                  // ساخت پلیر با کانال صوتی مستقل USAGE_MEDIA و بلندی صدای مطلق برنامه بدون دست زدن به تنظیمات هشدار گوشی
                   fun createAppVolumePlayer(c: Context, uriStr: String?, resId: Int, volPercent: Int): MediaPlayer? {
                       return try {
                           val mp = MediaPlayer()
@@ -683,7 +797,6 @@ jobs:
                       }
                   }
 
-                  // استفاده از setAlarmClock برای بیدار شدن دقیق رأس ثانیه 00 بدون حتی ۱ دقیقه تأخیر در گوشی‌های دارای Doze Mode
                   fun sch(c: Context) {
                       val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
                       val pi = PendingIntent.getBroadcast(
@@ -742,7 +855,7 @@ jobs:
       - name: Upload Clean Release
         uses: actions/upload-artifact@v4
         with:
-          name: HaramClock-v1.4-Release
+          name: HaramClock-v1.5-Release
           path: |
             app/build/outputs/apk/release/*.apk
             app/haram-release-key.jks
